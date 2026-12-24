@@ -9,10 +9,11 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AgentRequest {
@@ -54,13 +55,18 @@ pub struct Agent {
     children: Mutex<HashMap<String, Child>>,
     /// Per-app mutexes so concurrent requests cannot interleave start/stop/deploy.
     op_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Short-lived disk usage cache: (sampled_at, total, breakdown), keyed by app.
+    disk_cache: Mutex<HashMap<String, (Instant, u64, std::collections::BTreeMap<String, u64>)>>,
 }
 
 /// Client side (used by the panel).
 pub fn agent_call(socket: &std::path::Path, req: &AgentRequest) -> Result<AgentResponse, String> {
     let mut stream = UnixStream::connect(socket)
         .map_err(|e| format!("agent unreachable at {}: {e}", socket.display()))?;
-    stream.set_read_timeout(Some(Duration::from_secs(900))).ok(); // dep installs take minutes
+    // Dependency installs can take many minutes; keep other ops short so a
+    // hung agent cannot hold list/status/log requests for 15 minutes.
+    let read_timeout = if req.op == "install_release" { 3600 } else { 60 };
+    stream.set_read_timeout(Some(Duration::from_secs(read_timeout))).ok();
     stream.set_write_timeout(Some(Duration::from_secs(10))).ok();
     let mut line = serde_json::to_string(req).map_err(|e| e.to_string())?;
     line.push('\n');
@@ -111,6 +117,7 @@ pub fn run_agent(layout: Layout, backend: Backend, unit_dir: PathBuf) -> Result<
         layout, backend, unit_dir,
         children: Mutex::new(HashMap::new()),
         op_locks: Mutex::new(HashMap::new()),
+        disk_cache: Mutex::new(HashMap::new()),
     });
     for conn in listener.incoming() {
         match conn {
@@ -181,6 +188,44 @@ fn tail_file(path: &Path, lines: usize) -> String {
     all[from..].join("\n")
 }
 
+fn drain_capped<R: Read + Send + 'static>(mut r: R, cap: usize) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut data: Vec<u8> = Vec::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            match r.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    data.extend_from_slice(&buf[..n]);
+                    if data.len() > cap * 2 {
+                        let drop_n = data.len() - cap;
+                        data.drain(..drop_n);
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if data.len() > cap {
+            let drop_n = data.len() - cap;
+            data.drain(..drop_n);
+        }
+        data
+    })
+}
+
+fn tail_lines(bytes: &[u8], n: usize) -> String {
+    String::from_utf8_lossy(bytes).lines().rev().take(n).collect::<Vec<_>>()
+        .into_iter().rev().collect::<Vec<_>>().join("\n")
+}
+
+/// Normalize a pip requirement name for comparison with `pip list --format=freeze`.
+fn normalize_pip_name(name: &str) -> String {
+    let base = name.split_once('[').map(|(n, _)| n).unwrap_or(name);
+    base.chars().map(|c| {
+        if c == '_' || c == '.' { '-' } else { c.to_ascii_lowercase() }
+    }).collect()
+}
+
 /// Allocated disk bytes under a path (blocks*512), not following symlinks.
 fn dir_size(path: &Path, budget: &mut usize) -> u64 {
     use std::os::unix::fs::MetadataExt;
@@ -243,8 +288,30 @@ impl Agent {
         }
     }
 
+    /// Older BinDock stored env at apps/<name>/env; the new layout uses
+    /// env.vars for env and apps/<name>/env as the per-app venv directory.
+    /// Migrate the legacy regular file before create_dir_all("env").
+    fn migrate_legacy_env(&self, name: &str) -> Result<(), String> {
+        let app_dir = self.layout.app_dir(name);
+        let legacy = app_dir.join("env");
+        let env_file = self.layout.env_file(name);
+        let Ok(meta) = std::fs::symlink_metadata(&legacy) else { return Ok(()); };
+        if !meta.is_file() { return Ok(()); }
+        if env_file.exists() {
+            let backup = app_dir.join("env.legacy");
+            std::fs::rename(&legacy, &backup)
+                .map_err(|e| format!("migrate legacy env file: {e}"))?;
+        } else {
+            std::fs::rename(&legacy, &env_file)
+                .map_err(|e| format!("migrate legacy env file: {e}"))?;
+            let _ = std::fs::set_permissions(&env_file, std::fs::Permissions::from_mode(0o600));
+        }
+        Ok(())
+    }
+
     fn ensure_dirs(&self, name: &str) -> Result<(), String> {
         let app_dir = self.layout.app_dir(name);
+        self.migrate_legacy_env(name)?;
         if self.backend == Backend::Systemd {
             // App users need traversal (not listing) through home/apps.
             let _ = std::fs::set_permissions(&self.layout.home, std::fs::Permissions::from_mode(0o711));
@@ -385,15 +452,37 @@ impl Agent {
                 let tmp_dir = self.layout.releases_dir(name).join(format!(".tmp-{version}"));
                 let _ = std::fs::remove_dir_all(&tmp_dir);
                 let info = extract_zip(&body, &tmp_dir)?;
-                // Panel-parsed pack must match the pack inside the zip.
-                let zip_pack = info.pack.clone().unwrap_or_default();
-                if let Some(req_pack) = &req.pack {
-                    if *req_pack != zip_pack {
+                // Defense in depth: also check embedded manifest name in the agent.
+                if let Some(manifest_text) = &info.manifest {
+                    let m = match crate::manifest::parse_manifest(manifest_text) {
+                        Ok(m) => m,
+                        Err(e) => {
+                            let _ = std::fs::remove_dir_all(&tmp_dir);
+                            return Err(e);
+                        }
+                    };
+                    if m.name != name {
                         let _ = std::fs::remove_dir_all(&tmp_dir);
-                        return Err("pack mismatch between panel plan and zip pack.toml".into());
+                        return Err(format!("zip bindock.toml name {:?} does not match app {name:?}", m.name));
                     }
                 }
-                if !zip_pack.is_empty() || !zip_pack.check.is_empty() {
+                // Panel-parsed pack must match the pack inside the zip, and any
+                // non-empty pack (apt/pip/check) requires an explicit plan from panel.
+                let zip_pack = info.pack.clone().unwrap_or_default();
+                match &req.pack {
+                    Some(req_pack) => {
+                        if *req_pack != zip_pack {
+                            let _ = std::fs::remove_dir_all(&tmp_dir);
+                            return Err("pack mismatch between panel plan and zip pack.toml".into());
+                        }
+                    }
+                    None if !zip_pack.is_empty() => {
+                        let _ = std::fs::remove_dir_all(&tmp_dir);
+                        return Err("zip pack.toml requires an explicit pack plan".into());
+                    }
+                    None => {}
+                }
+                if !zip_pack.is_empty() {
                     match self.install_deps(name, &zip_pack) {
                         Ok(dep_note) => note = format!("{note}; {dep_note}"),
                         Err(e) => {
@@ -425,6 +514,7 @@ impl Agent {
                 if let Some(spec) = &req.spec { self.write_unit(spec, version)?; }
             }
             self.swap_current(name, version)?;
+            self.invalidate_disk_cache(name);
             Ok(note)
         })();
         match work {
@@ -434,10 +524,38 @@ impl Agent {
         }
     }
 
+    fn cached_disk_usage(&self, name: &str) -> (u64, std::collections::BTreeMap<String, u64>) {
+        if let Some((t, total, breakdown)) = self.disk_cache.lock().unwrap().get(name) {
+            if t.elapsed() < Duration::from_secs(30) {
+                return (*total, breakdown.clone());
+            }
+        }
+        let mut budget = 200_000usize;
+        let mut breakdown = std::collections::BTreeMap::new();
+        let mut total = 0u64;
+        for part in ["releases", "env", "data", "logs"] {
+            let size = dir_size(&self.layout.app_dir(name).join(part), &mut budget);
+            breakdown.insert(part.to_string(), size);
+            total += size;
+        }
+        self.disk_cache.lock().unwrap().insert(
+            name.to_string(), (Instant::now(), total, breakdown.clone()));
+        (total, breakdown)
+    }
+
+    fn invalidate_disk_cache(&self, name: &str) {
+        self.disk_cache.lock().unwrap().remove(name);
+    }
+
 
     /// Run a fixed-argv command with a timeout; returns stdout on success.
+    /// stdout/stderr are drained continuously on threads so large output cannot
+    /// deadlock the child. The command runs in its own process group and the
+    /// whole group is killed on timeout or after the command exits (so check
+    /// commands/pip cannot leave background processes behind).
     fn run_timeout(&self, argv: &[String], cwd: &Path, envs: &[(&str, String)],
                    as_app_user: Option<&str>, timeout_secs: u64) -> Result<String, String> {
+        if argv.is_empty() { return Err("pack: empty command".into()); }
         let (prog, args): (String, Vec<String>) = match as_app_user {
             Some(user) if unsafe { libc::geteuid() } == 0 => {
                 let mut a = vec!["-u".to_string(), user.to_string(), "--".to_string()];
@@ -459,60 +577,125 @@ impl Agent {
         for k in ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "no_proxy", "NO_PROXY"] {
             if let Ok(v) = std::env::var(k) { cmd.env(k, v); }
         }
+        unsafe {
+            cmd.pre_exec(|| {
+                // New session + process group so timeout can kill grandchildren too.
+                libc::setsid();
+                Ok::<(), std::io::Error>(())
+            });
+        }
         let mut child = cmd.spawn().map_err(|e| format!("{}: {e}", argv[0]))?;
-        let deadline = std::time::Instant::now() + Duration::from_secs(timeout_secs);
-        loop {
+        let pid = child.id() as i32;
+        let out_handle = child.stdout.take().map(|r| drain_capped(r, 64 * 1024));
+        let err_handle = child.stderr.take().map(|r| drain_capped(r, 64 * 1024));
+        let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+        let status = loop {
             match child.try_wait().map_err(|e| e.to_string())? {
-                Some(status) => {
-                    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-                    if status.success() {
-                        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
-                    }
-                    let tail: String = String::from_utf8_lossy(&out.stderr)
-                        .lines().rev().take(5).collect::<Vec<_>>().into_iter().rev()
-                        .collect::<Vec<_>>().join("\n");
-                    return Err(format!("{} failed: {}", argv.join(" "), tail.trim()));
-                }
+                Some(status) => break status,
                 None => {
-                    if std::time::Instant::now() > deadline {
+                    if Instant::now() >= deadline {
+                        unsafe { libc::kill(-pid, libc::SIGKILL); }
                         let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = out_handle.map(|h| h.join());
+                        let _ = err_handle.map(|h| h.join());
                         return Err(format!("{} timed out after {timeout_secs}s", argv[0]));
                     }
-                    std::thread::sleep(Duration::from_millis(200));
+                    std::thread::sleep(Duration::from_millis(50));
                 }
             }
+        };
+        // Kill any leftover background children in the command's process group.
+        unsafe { libc::kill(-pid, libc::SIGKILL); }
+        let stdout = out_handle.and_then(|h| h.join().ok()).unwrap_or_default();
+        let stderr = err_handle.and_then(|h| h.join().ok()).unwrap_or_default();
+        if status.success() {
+            Ok(String::from_utf8_lossy(&stdout).into_owned())
+        } else {
+            Err(format!("{} failed: {}", argv.join(" "), tail_lines(&stderr, 5).trim()))
         }
     }
 
+    fn apt_installed(&self, app_dir: &Path, pkg: &str) -> bool {
+        self.run_timeout(
+            &["dpkg-query".into(), "-W".into(), "-f=${Status}".into(), pkg.to_string()],
+            app_dir, &[], None, 5)
+            .map(|out| out.contains("install ok installed")).unwrap_or(false)
+    }
+
+    fn deps_intact(&self, name: &str, pack: &Pack, as_user: Option<&str>) -> bool {
+        let app_dir = self.layout.app_dir(name);
+        for pkg in &pack.apt {
+            if !self.apt_installed(&app_dir, pkg) { return false; }
+        }
+        if !pack.pip.is_empty() {
+            let env_dir = self.layout.env_dir(name);
+            let pip = env_dir.join("bin/pip");
+            if !pip.exists() || !env_dir.join("bin/python").exists() { return false; }
+            let argv = vec![
+                pip.to_string_lossy().into_owned(),
+                "list".into(), "--format=freeze".into(), "--disable-pip-version-check".into(),
+            ];
+            let Ok(out) = self.run_timeout(&argv, &app_dir, &[], as_user, 60) else { return false; };
+            let mut installed: HashMap<String, String> = HashMap::new();
+            for line in out.lines() {
+                let line = line.trim();
+                if let Some((n, v)) = line.split_once("==") {
+                    installed.insert(normalize_pip_name(n), v.trim().to_string());
+                }
+            }
+            for req in &pack.pip {
+                let Some((n, v)) = req.split_once("==") else { return false; };
+                let Some(inst) = installed.get(&normalize_pip_name(n)) else { return false; };
+                if !inst.eq_ignore_ascii_case(v) { return false; }
+            }
+        }
+        true
+    }
+
     /// Install pack dependencies: apt system-wide (skip installed), pip into
-    /// the per-app env venv. Idempotent via pack hash stored in env/.
+    /// the per-app env venv. Idempotent via pack hash stored under run/, but we
+    /// also verify the environment is intact before skipping.
     fn install_deps(&self, name: &str, pack: &Pack) -> Result<String, String> {
         pack.validate()?;
         self.ensure_dirs(name)?;
         let app_dir = self.layout.app_dir(name);
         let env_dir = self.layout.env_dir(name);
-        let hash_file = env_dir.join(".bindock-pack-hash");
+        let hash_file = self.layout.pack_hash_file(name);
         let hash = pack.hash();
-        let app_user = if self.backend == Backend::Systemd {
+        let mut as_user_owned: Option<String> = None;
+        let mut ids: Option<(u32, u32)> = None;
+        // Systemd always runs deps as the app user. Process backend is dev/test,
+        // but if the agent happens to run as root we still drop to the app user.
+        if self.backend == Backend::Systemd
+            || (self.backend == Backend::Process && unsafe { libc::geteuid() } == 0) {
             let (uid, gid) = self.systemd_identity(name)?;
-            let _ = chown_recursive(&env_dir, uid, gid);
-            Some(app_user(name))
-        } else { None };
-        let as_user = app_user.as_deref();
-        if std::fs::read_to_string(&hash_file).map(|h| h.trim() == hash).unwrap_or(false) {
+            ids = Some((uid, gid));
+            as_user_owned = Some(app_user(name));
+        }
+        let as_user = as_user_owned.as_deref();
+        let hash_match = std::fs::read_to_string(&hash_file)
+            .map(|h| h.trim() == hash).unwrap_or(false);
+        if hash_match && self.deps_intact(name, pack, as_user) {
             self.run_checks(name, pack, as_user)?;
             return Ok("deps up to date (pack unchanged)".into());
+        }
+        // Pack changed or env is missing/damaged: rebuild the per-app env dir
+        // from scratch so removed pip packages cannot linger.
+        if env_dir.exists() {
+            std::fs::remove_dir_all(&env_dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::create_dir_all(env_dir.join("bin")).map_err(|e| e.to_string())?;
+        let _ = std::fs::set_permissions(&env_dir, std::fs::Permissions::from_mode(0o755));
+        if let Some((uid, gid)) = ids {
+            chown_recursive(&env_dir, uid, gid)?;
         }
         let mut notes: Vec<String> = vec![];
         // --- apt (system-wide, only missing packages) ---
         if !pack.apt.is_empty() {
             let mut missing: Vec<String> = vec![];
             for pkg in &pack.apt {
-                let installed = self.run_timeout(
-                    &["dpkg-query".into(), "-W".into(), "-f=${Status}".into(), pkg.clone()],
-                    &app_dir, &[], None, 30)
-                    .map(|out| out.contains("install ok installed")).unwrap_or(false);
-                if !installed { missing.push(pkg.clone()); }
+                if !self.apt_installed(&app_dir, pkg) { missing.push(pkg.clone()); }
             }
             if missing.is_empty() {
                 notes.push(format!("apt already present: {}", pack.apt.join(", ")));
@@ -549,7 +732,7 @@ impl Agent {
             notes.push(format!("pip installed into env venv: {}", pack.pip.join(", ")));
         }
         self.run_checks(name, pack, as_user)?;
-        std::fs::write(&hash_file, &hash).map_err(|e| e.to_string())?;
+        write_0600(&hash_file, hash.as_bytes()).map_err(|e| e.to_string())?;
         if notes.is_empty() { notes.push("no deps to install".into()); }
         Ok(notes.join("; "))
     }
@@ -704,14 +887,7 @@ impl Agent {
     fn status(&self, name: &str) -> AgentResponse {
         let mut r = AgentResponse::ok();
         {
-            let mut budget = 200_000usize;
-            let mut breakdown = std::collections::BTreeMap::new();
-            let mut total = 0u64;
-            for part in ["releases", "env", "data", "logs"] {
-                let size = dir_size(&self.layout.app_dir(name).join(part), &mut budget);
-                breakdown.insert(part.to_string(), size);
-                total += size;
-            }
+            let (total, breakdown) = self.cached_disk_usage(name);
             r.disk_bytes = Some(total);
             r.disk_breakdown = Some(breakdown);
         }
@@ -848,6 +1024,7 @@ impl Agent {
             let _ = self.systemctl(&["daemon-reload"]);
         }
         // name is slug-validated, so this path cannot escape apps/
+        self.invalidate_disk_cache(name);
         match std::fs::remove_dir_all(self.layout.app_dir(name)) {
             Ok(()) => AgentResponse::ok(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => AgentResponse::ok(),

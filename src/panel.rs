@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub struct PanelState {
     pub layout: Layout,
@@ -24,6 +24,8 @@ pub struct PanelState {
     pub master_key: [u8; 32],
     /// Per-app mutexes to serialize deploy/rollback/start/stop/update/delete/env writes.
     pub app_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Short-lived cached host CPU sample to avoid sleeping 1s on every refresh.
+    pub cpu_cache: Mutex<Option<(Instant, f64)>>,
 }
 type Shared = Arc<PanelState>;
 type ApiResult = Result<Response, Response>;
@@ -254,8 +256,12 @@ async fn get_app(State(state): State<Shared>, headers: HeaderMap, Path(name): Pa
     require(&state, &headers, "read", Some(&name))?;
     let app = get_app_or_404(&state, &name)?;
     let (s, pid, _, _) = app_status(&state, &name).await;
-    let releases = state.db.lock().unwrap().list_releases(&name).unwrap_or_default();
-    Ok(json_ok(serde_json::json!({ "ok": true, "app": app_json(&app, &s, pid), "releases": releases })))
+    let (releases, deps) = {
+        let db = state.db.lock().unwrap();
+        (db.list_releases(&name).unwrap_or_default(), db.list_deps(&name).unwrap_or_default())
+    };
+    Ok(json_ok(serde_json::json!({ "ok": true, "app": app_json(&app, &s, pid),
+                                   "releases": releases, "deps": deps })))
 }
 
 async fn update_app(State(state): State<Shared>, headers: HeaderMap, Path(name): Path<String>,
@@ -370,14 +376,19 @@ async fn deploy(State(state): State<Shared>, headers: HeaderMap, Path(name): Pat
     }
     let _lock = lock_app(&state, &name).await;
     let app = get_app_or_404(&state, &name)?;
+    let sha = sha256_hex(&body);
+    let size = body.len() as u64;
     // Zip package: validate structure/pack up front. Installing dependencies
-    // runs third-party code, so it needs admin scope + explicit confirmation
-    // of the exact plan (first call without confirm_deps returns the plan).
+    // runs third-party code, so any non-empty pack (apt/pip/check) requires
+    // admin scope + explicit confirmation of the exact plan (plan_hash binds
+    // name + version + pack + uploaded body).
     let mut pack: Option<Pack> = None;
     let mut zip_files: Vec<String> = vec![];
+    let mut needed_bytes: u64 = size;
     if is_zip(&body) {
         let info = inspect_zip(&body)
             .map_err(|e| json_err(StatusCode::BAD_REQUEST, e))?;
+        needed_bytes = info.total_size;
         if let Some(manifest_text) = &info.manifest {
             let m = crate::manifest::parse_manifest(manifest_text)
                 .map_err(|e| json_err(StatusCode::BAD_REQUEST, e))?;
@@ -391,23 +402,31 @@ async fn deploy(State(state): State<Shared>, headers: HeaderMap, Path(name): Pat
             if !p.is_empty() {
                 if !scope_allows(&actor.scope, "admin") {
                     return Err(json_err(StatusCode::FORBIDDEN,
-                        "installing pack dependencies requires admin scope"));
+                        "installing pack dependencies/checks requires admin scope"));
                 }
-                if q.confirm_deps.as_deref() != Some("1") {
+                let plan_hash = sha256_hex(
+                    format!("{}:{}:{}:{}", name, q.version, p.hash(), sha).as_bytes());
+                if q.confirm_deps.as_deref() != Some(plan_hash.as_str()) {
                     return Ok((StatusCode::PRECONDITION_REQUIRED, Json(serde_json::json!({
                         "ok": false, "needs_confirmation": true,
                         "plan": { "apt": p.apt, "pip": p.pip,
                                   "check": p.check.iter().map(|c| c.join(" ")).collect::<Vec<_>>(),
                                   "files": zip_files },
-                        "hint": "re-send with &confirm_deps=1 to install these dependencies",
+                        "plan_hash": plan_hash,
+                        "hint": format!("re-send with &confirm_deps={plan_hash} to install these dependencies/checks"),
                     }))).into_response());
                 }
             }
             pack = Some(p);
         }
     }
-    let sha = sha256_hex(&body);
-    let size = body.len() as u64;
+    if let Some((_, _, avail)) = disk_usage(&state.layout.home) {
+        let need = needed_bytes.saturating_add(64 * 1024 * 1024);
+        if need > avail {
+            return Err(json_err(StatusCode::INSUFFICIENT_STORAGE,
+                "not enough free disk space for this release (need at least release size + 64MB free)"));
+        }
+    }
     {
         let db = state.db.lock().unwrap();
         if db.release_sha(&name, &q.version)
@@ -873,7 +892,24 @@ async fn metrics(State(state): State<Shared>, headers: HeaderMap) -> ApiResult {
     let swap_free = meminfo_kb(&meminfo, "SwapFree:").unwrap_or(0);
     let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
     let loadavg = load.split_whitespace().take(3).collect::<Vec<_>>().join(" ");
-    let cpu_pct = cpu_percent().await;
+    let cpu_pct = {
+        let cached = {
+            let cache = state.cpu_cache.lock().unwrap();
+            cache.as_ref().and_then(|(t, v)| {
+                if t.elapsed() < Duration::from_secs(5) { Some(*v) } else { None }
+            })
+        };
+        match cached {
+            Some(v) => Some(v),
+            None => {
+                let v = cpu_percent().await;
+                if let Some(v) = v {
+                    *state.cpu_cache.lock().unwrap() = Some((Instant::now(), v));
+                }
+                v
+            }
+        }
+    };
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
     let uptime_secs = host_uptime_secs();
     let disk = disk_usage(&state.layout.home);

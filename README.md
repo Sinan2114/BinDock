@@ -32,9 +32,12 @@ See **[docs/DEVELOPER-GUIDE.md](docs/DEVELOPER-GUIDE.md)** and the templates in
   `pack.toml` declaring dependencies — `[apt]` system packages, `[pip]`
   pinned packages installed into the app's private **env venv**
   (`apps/<name>/env`, prepended to `PATH`, read-only at runtime under the
-  systemd sandbox), `[check]` argv commands verified after install.
-  Installing dependencies requires admin scope and explicit confirmation of
-  the exact plan; installs are idempotent (pack hash) and audited.
+  systemd sandbox), and `[check]` verification-only commands (bare program +
+  simple `--flags`; no shells/interpreters/scripts). Any non-empty pack
+  requires admin scope and explicit confirmation bound to a `plan_hash`
+  (app + version + pack + uploaded body); installs are idempotent (pack hash
+  plus intact-env verification), run as the unprivileged app user, and are
+  audited.
 - Start/stop/restart/status/logs; desired vs actual state reconciliation,
   reports `unknown` instead of guessing.
 - Env/secrets: encrypted at rest with ChaCha20-Poly1305; the API never returns

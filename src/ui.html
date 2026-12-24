@@ -526,9 +526,9 @@ async function deploy(){
     {method:'POST',body});
   if(r.needs_confirmation){
     const plan=JSON.stringify(r.plan,null,2);
-    if(confirm('This package installs dependencies:\n'+plan+'\n\nInstall them and deploy?')){
+    if(confirm('This package declares dependencies/checks:\n'+plan+'\n\nInstall/run them and deploy?')){
       show({installing_dependencies_and_deploying:app+' '+v+' …'});
-      r=await api(`/api/apps/${app}/deploy?version=${encodeURIComponent(v)}&confirm_deps=1`,
+      r=await api(`/api/apps/${app}/deploy?version=${encodeURIComponent(v)}&confirm_deps=${encodeURIComponent(r.plan_hash||'')}`,
         {method:'POST',body});
     }
   }

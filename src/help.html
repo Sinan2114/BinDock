@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BinDock — Hướng dẫn đóng gói binary</title>
+<title>BinDock — Binary packaging guide</title>
 <style>
 :root{color-scheme:dark;--bg:#090b10;--surface:rgba(19,22,30,.85);--line:rgba(255,255,255,.09);--text:#e8eaf0;--muted:#9aa3b2;--accent:#d8b36a}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -20,43 +20,43 @@ table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid v
 <body>
 <main>
 <p><a href="/">← BinDock Panel</a></p>
-<h1>Hướng dẫn đóng gói binary cho BinDock</h1>
-<p class="muted">BinDock chạy mini-app dạng binary đơn trên VPS: mỗi app một port riêng, một user riêng, giới hạn RAM/CPU, deploy có health-check và rollback tự động. Có hai cách đóng gói: <b>binary trần</b> và <b>zip package</b> (kèm file phụ + khai báo phụ thuộc).</p>
+<h1>Binary packaging guide for BinDock</h1>
+<p class="muted">BinDock runs single-binary mini-apps on a small VPS: each app gets its own port, its own user, RAM/CPU limits, and deploys with health-check and automatic rollback. There are two packaging options: <b>a raw binary</b> and a <b>zip package</b> (bundled files + declared dependencies).</p>
 
-<h2>1. Contract của app</h2>
+<h2>1. App contract</h2>
 <ul>
-  <li>Bind vào <code>$HOST:$PORT</code> do BinDock cấp qua biến môi trường — không hardcode port.</li>
-  <li><code>GET /health</code> trả HTTP 200 khi sẵn sàng nhận traffic (đường dẫn đổi được trong manifest).</li>
-  <li>Ghi dữ liệu bền vào <code>$DATA_DIR</code> — nơi duy nhất được ghi; filesystem còn lại read-only (sandbox systemd).</li>
-  <li>Log ra stdout/stderr, nhận SIGTERM thì thoát sạch, không tự daemonize, không cần root.</li>
-  <li>Binary Linux x86_64; ưu tiên static/musl để tránh lệch glibc.</li>
+  <li>Bind to <code>$HOST:$PORT</code> supplied by BinDock through env — do not hardcode the port.</li>
+  <li><code>GET /health</code> returns HTTP 200 when ready to receive traffic (the path is configurable in the manifest).</li>
+  <li>Write persistent data into <code>$DATA_DIR</code> — the only writable directory; the rest of the filesystem is read-only under systemd.</li>
+  <li>Log to stdout/stderr, exit cleanly on SIGTERM, do not daemonize, no root required.</li>
+  <li>A Linux x86_64 binary; prefer static/musl to avoid glibc mismatches.</li>
 </ul>
 <table>
-<tr><th>Biến môi trường</th><th>Ý nghĩa</th></tr>
-<tr><td><code>PORT</code>, <code>HOST</code></td><td>Port được cấp (10100–10999) và host bind</td></tr>
-<tr><td><code>DATA_DIR</code>, <code>HOME</code></td><td>Thư mục dữ liệu bền của app</td></tr>
-<tr><td><code>APP_NAME</code>, <code>BINDOCK_VERSION</code></td><td>Tên app và version đang chạy</td></tr>
-<tr><td><code>BINDOCK_FILES_DIR</code></td><td>Thư mục <code>files/</code> của gói zip (chỉ đọc)</td></tr>
-<tr><td><code>BINDOCK_ENV_DIR</code>, <code>VIRTUAL_ENV</code></td><td>Env venv riêng của app; <code>env/bin</code> đứng đầu <code>PATH</code></td></tr>
+<tr><th>Environment variable</th><th>Meaning</th></tr>
+<tr><td><code>PORT</code>, <code>HOST</code></td><td>Assigned port (10100–10999) and bind host</td></tr>
+<tr><td><code>DATA_DIR</code>, <code>HOME</code></td><td>Persistent data directory of the app</td></tr>
+<tr><td><code>APP_NAME</code>, <code>BINDOCK_VERSION</code></td><td>App name and running version</td></tr>
+<tr><td><code>BINDOCK_FILES_DIR</code></td><td>Read-only <code>files/</code> directory from the zip package</td></tr>
+<tr><td><code>BINDOCK_ENV_DIR</code>, <code>VIRTUAL_ENV</code></td><td>Per-app env venv; <code>env/bin</code> is first on <code>PATH</code></td></tr>
 </table>
 
-<h2>2. Cách 1 — Binary trần</h2>
-<p>App không cần file phụ hay phụ thuộc ngoài thì deploy thẳng file binary:</p>
+<h2>2. Option 1 — Raw binary</h2>
+<p>If the app needs no extra files or external dependencies, deploy the binary directly:</p>
 <ol>
-  <li>Tạo app trên Panel (hoặc import <code>bindock.toml</code>) — BinDock cấp port cố định.</li>
-  <li>Ở mục Deploy: chọn app, nhập version (vd <code>v1.0.0</code>), chọn file binary, bấm Deploy.</li>
-  <li>BinDock lưu release, restart, gọi health-check; fail thì tự rollback bản trước.</li>
+  <li>Declare the app on the Panel (or import <code>bindock.toml</code>) — BinDock assigns a fixed port.</li>
+  <li>In Deploy: pick the app, enter a version (e.g. <code>v1.0.0</code>), choose the binary file, click Deploy.</li>
+  <li>BinDock stores the release, restarts the app, and runs the health check; on failure it auto-rolls back to the previous release.</li>
 </ol>
-<p>Version là bất biến: deploy lại cùng version bị chặn (409), muốn sửa thì tăng version.</p>
+<p>Versions are immutable: deploying the same version again returns 409; bump the version for any change.</p>
 
-<h2>3. Cách 2 — Zip package (file phụ + phụ thuộc)</h2>
+<h2>3. Option 2 — Zip package (bundled files + dependencies)</h2>
 <pre><code>my-app.zip
-├── bindock.toml     # manifest (tên phải khớp app đích)
-├── bin/my-app       # binary chính — đúng một file
-├── files/           # file kèm theo → $BINDOCK_FILES_DIR
+├── bindock.toml     # manifest (name must match the target app)
+├── bin/my-app       # main binary — exactly one file
+├── files/           # bundled files → $BINDOCK_FILES_DIR
 │   └── worker.py
-└── pack.toml        # khai báo phụ thuộc</code></pre>
-<p>Chỉ các entry trên được phép; zip-slip, symlink, đường dẫn tuyệt đối đều bị từ chối. Giới hạn: 10.000 file, tổng giải nén 512 MB.</p>
+└── pack.toml        # dependency declaration</code></pre>
+<p>Only the entries above are allowed; zip-slip, symlinks, duplicate entries, absolute paths are rejected. Limits: 10,000 files, 512 MB total uncompressed (with real decompression accounting).</p>
 
 <h3>bindock.toml</h3>
 <pre><code>name = "my-app"
@@ -65,7 +65,7 @@ health_path = "/health"
 memory_mb = 512
 cpu_percent = 100
 public_mode = "port"        # private | domain | port
-backup_paths = ["data.db"]  # tương đối so với DATA_DIR
+backup_paths = ["data.db"]  # relative to DATA_DIR
 secret_keys = ["API_KEY"]
 
 [env]
@@ -74,66 +74,69 @@ API_KEY = "..."</code></pre>
 
 <h3>pack.toml</h3>
 <pre><code>[apt]
-# Gói hệ thống Debian, dùng chung mọi app, không tự gỡ khi xoá app
+# System-wide Debian packages (shared by all apps, never auto-removed)
 packages = ["ffmpeg", "python3-venv"]
 
 [pip]
-# Cài vào env venv riêng của app (apps/&lt;name&gt;/env), bắt buộc ghim version
+# Installed into the app's private env venv (apps/&lt;name&gt;/env), exact pin required
 packages = ["google-colab-cli==0.8.1"]
 
 [check]
-# Lệnh argv (không shell) chạy sau khi cài; fail thì dừng deploy
+# Verification-only commands: bare program name + simple --flags
+# (no shells, interpreters, scripts, or free-form paths). Run after install;
+# failure stops the deploy.
 commands = ["ffmpeg -version", "colab --help"]</code></pre>
 <ul>
-  <li>Cài phụ thuộc là chạy code của bên thứ ba nên cần token <b>admin</b> và xác nhận kế hoạch: Panel hiện hộp thoại liệt kê gói sẽ cài; qua API lần gọi đầu trả <code>428</code> kèm plan, gửi lại với <code>&amp;confirm_deps=1</code>.</li>
-  <li>Cài đặt idempotent theo hash của <code>pack.toml</code>: pack không đổi thì deploy bản mới không cài lại. Gói apt đã có sẵn thì bỏ qua.</li>
-  <li>Env venv bị xoá cùng app và dựng lại được từ <code>pack.toml</code> — không cần backup. Lúc runtime env read-only, app không tự sửa phụ thuộc được.</li>
+  <li>Installing dependencies or running checks executes third-party code, so it requires an <b>admin</b> token and explicit confirmation of the plan: the Panel shows a dialog with the exact apt/pip/check plan; over the API the first call returns <code>428</code> with <code>plan_hash</code>, and you resend with <code>&amp;confirm_deps=&lt;plan_hash&gt;</code> (the hash binds app, version, pack contents, and uploaded zip).</li>
+  <li>The plan is only valid for the exact body and version that produced it; changing any of them requires requesting a new plan.</li>
+  <li>Installation is idempotent by pack hash: if the pack is unchanged and the venv/packages are still intact, a new release skips reinstall. Missing or damaged envs are rebuilt from <code>pack.toml</code>; apt packages already present are skipped.</li>
+  <li>The env venv is deleted with the app and can be rebuilt from <code>pack.toml</code> — no backup needed. At runtime the env is read-only under the systemd sandbox, so the app cannot modify its dependencies.</li>
 </ul>
 
-<h2>4. Đóng gói bằng lệnh</h2>
+<h2>4. Packaging from the command line</h2>
 <pre><code>mkdir -p pkg/bin pkg/files
 cp target/release/my-app pkg/bin/
 cp worker.py pkg/files/
 cp bindock.toml pack.toml pkg/
 cd pkg &amp;&amp; zip -r ../my-app.zip . &amp;&amp; cd ..</code></pre>
-<p>Deploy qua API:</p>
+<p>Deploy through the API:</p>
 <pre><code>PANEL=http://&lt;vps&gt;:10099
 TOKEN=&lt;admin-token&gt;
 
-# Tạo app từ manifest
+# Declare the app from the manifest
 curl -X POST "$PANEL/api/apps/import" -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: text/plain" --data-binary @bindock.toml
 
-# Deploy zip (lần đầu trả 428 + plan nếu có phụ thuộc)
+# Deploy the zip (first call returns 428 + plan/plan_hash when the pack is non-empty)
 curl -X POST "$PANEL/api/apps/my-app/deploy?version=v1.0.0" \
   -H "Authorization: Bearer $TOKEN" --data-binary @my-app.zip
 
-# Xác nhận cài phụ thuộc và deploy
-curl -X POST "$PANEL/api/apps/my-app/deploy?version=v1.0.0&amp;confirm_deps=1" \
+# Confirm the exact plan_hash and deploy
+curl -X POST "$PANEL/api/apps/my-app/deploy?version=v1.0.0&amp;confirm_deps=&lt;plan_hash&gt;" \
   -H "Authorization: Bearer $TOKEN" --data-binary @my-app.zip</code></pre>
 
 <h2>5. Sandbox</h2>
 <ul>
-  <li>Mỗi app chạy bằng user riêng <code>app-&lt;name&gt;</code>, <code>ProtectSystem=strict</code>, <code>PrivateTmp</code>, <code>NoNewPrivileges</code>, giới hạn <code>MemoryMax</code>/<code>CPUQuota</code> theo manifest.</li>
-  <li>Chỉ <code>DATA_DIR</code> ghi được. Muốn ghi file tạm dùng <code>/tmp</code> riêng của app hoặc <code>DATA_DIR</code>.</li>
-  <li>App gọi lệnh phụ thuộc (<code>ffmpeg</code>, <code>colab</code>…) cứ gọi tên trần — <code>PATH</code> đã gồm <code>env/bin</code> trước hệ thống.</li>
+  <li>Each app runs as its own user <code>app-&lt;name&gt;</code>, with <code>ProtectSystem=strict</code>, <code>PrivateTmp</code>, <code>NoNewPrivileges</code>, and <code>MemoryMax</code>/<code>CPUQuota</code> from the manifest.</li>
+  <li>Only <code>DATA_DIR</code> is writable. For temporary files use the app's private <code>/tmp</code> or <code>DATA_DIR</code>.</li>
+  <li>The app calls dependency tools (<code>ffmpeg</code>, <code>colab</code>, …) by bare name — <code>PATH</code> already includes <code>env/bin</code> before system paths.</li>
 </ul>
 
-<h2>6. Checklist trước khi deploy</h2>
+<h2>6. Pre-deploy checklist</h2>
 <ul>
-  <li>Binary chạy được trên Linux x86_64, đọc <code>PORT</code>/<code>DATA_DIR</code> từ env.</li>
-  <li><code>/health</code> trả 200 nhanh khi sẵn sàng, không phụ thuộc dịch vụ ngoài lúc khởi động.</li>
-  <li>File phụ nằm trong <code>files/</code>, code đọc qua <code>$BINDOCK_FILES_DIR</code> (không hardcode đường dẫn tuyệt đối).</li>
-  <li>Mọi phụ thuộc ngoài khai trong <code>pack.toml</code>, pip ghim đúng version, có lệnh <code>[check]</code> tương ứng.</li>
-  <li>Không đóng secret thật vào zip — dùng env/secret của Panel.</li>
-  <li>Tăng version cho mỗi lần deploy.</li>
+  <li>The binary runs on Linux x86_64 and reads <code>PORT</code>/<code>DATA_DIR</code> from env.</li>
+  <li><code>/health</code> returns 200 quickly when ready, without depending on external services at startup.</li>
+  <li>Bundled files live under <code>files/</code> and the app reads them via <code>$BINDOCK_FILES_DIR</code> (never hardcoded absolute paths).</li>
+  <li>Every external dependency is declared in <code>pack.toml</code>, pip packages are exactly pinned, and a <code>[check]</code> verification command exists.</li>
+  <li>No real secrets are put in the zip — use Panel env/secrets instead.</li>
+  <li>Bump the version for every deploy.</li>
 </ul>
 
 <div class="card">
-<b>Ví dụ thật — HearFrame:</b> binary Rust + <code>files/colab/worker.py</code> +
-pack khai <code>ffmpeg</code>, <code>python3-venv</code> (apt) và
-<code>google-colab-cli==0.8.1</code> (pip vào env venv). Upload một zip là
-BinDock cài đủ phụ thuộc, app chỉ còn bước xác thực Google trong UI của nó.
+<b>Real example — HearFrame:</b> Rust binary + <code>files/colab/worker.py</code> +
+a pack declaring <code>ffmpeg</code>, <code>python3-venv</code> (apt) and
+<code>google-colab-cli==0.8.1</code> (pip into the env venv). Uploading one zip is
+all BinDock needs to install the dependencies; the app only has to handle the Google sign-in in its UI.
 </div>
 </main>
 </body>

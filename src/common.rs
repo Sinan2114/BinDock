@@ -249,6 +249,8 @@ impl Layout {
     pub fn env_file(&self, name: &str) -> PathBuf { self.app_dir(name).join("env.vars") }
     /// Per-app sandbox env prefix (venv-style): pip/npm/binary deps live here.
     pub fn env_dir(&self, name: &str) -> PathBuf { self.app_dir(name).join("env") }
+    /// Root-owned pack hash marker (kept outside the app-writable env dir).
+    pub fn pack_hash_file(&self, name: &str) -> PathBuf { self.app_dir(name).join("run").join("pack.hash") }
     pub fn log_file(&self, name: &str) -> PathBuf { self.app_dir(name).join("logs").join("app.log") }
     pub fn pid_file(&self, name: &str) -> PathBuf { self.app_dir(name).join("run").join("pid") }
 }

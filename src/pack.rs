@@ -11,6 +11,7 @@
 //! strict allowlist regexes by hand — no shell strings ever reach the agent.
 use crate::common::sha256_hex;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::io::{Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 
@@ -21,9 +22,13 @@ pub struct Pack {
     #[serde(default)] pub check: Vec<Vec<String>>,
 }
 impl Pack {
-    pub fn is_empty(&self) -> bool { self.apt.is_empty() && self.pip.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.apt.is_empty() && self.pip.is_empty() && self.check.is_empty()
+    }
     pub fn hash(&self) -> String {
-        sha256_hex(serde_json::to_string(self).unwrap_or_default().as_bytes())
+        let json = serde_json::to_string(self)
+            .expect("Pack serialization cannot fail for Vec<String> fields");
+        sha256_hex(json.as_bytes())
     }
     pub fn validate(&self) -> Result<(), String> {
         if self.apt.len() > 64 || self.pip.len() > 128 || self.check.len() > 16 {
@@ -40,22 +45,53 @@ impl Pack {
             }
         }
         for cmd in &self.check {
-            if cmd.is_empty() || cmd.len() > 8 {
-                return Err("pack: check command must have 1-8 tokens".into());
-            }
-            for (i, tok) in cmd.iter().enumerate() {
-                if tok.is_empty() || tok.len() > 256
-                    || tok.chars().any(|c| c.is_control() || matches!(c, ';' | '|' | '&' | '$' | '`' | '<' | '>' | '\n'))
-                {
-                    return Err(format!("pack: invalid check token {tok:?}"));
-                }
-                if i == 0 && (tok.contains('/') || tok.starts_with('-')) {
-                    return Err("pack: check command must be a bare program name".into());
-                }
+            if !valid_check_command(cmd) {
+                return Err(format!("pack: check command must be a bare program name plus simple --flags (no shells/interpreters/scripts): {:?}", cmd));
             }
         }
         Ok(())
     }
+}
+
+/// Programs that must never be used as a `[check]` executable: shells,
+/// interpreters, package managers, network/file tools, privilege tools.
+const DENIED_CHECK_PROGRAMS: &[&str] = &[
+    "sh", "bash", "dash", "zsh", "ksh", "csh", "tcsh", "fish", "ash", "busybox",
+    "env", "xargs", "sudo", "su", "runuser", "systemctl", "service", "init",
+    "awk", "gawk", "mawk", "nawk", "sed", "find", "tar", "unzip", "zip",
+    "apt", "apt-get", "aptitude", "dpkg", "dpkg-query", "pip", "pip3", "pipx",
+    "npm", "npx", "yarn", "pnpm", "cargo", "rustc", "go", "java",
+    "curl", "wget", "nc", "ncat", "netcat", "socat", "ssh", "scp", "sftp", "rsync",
+    "git", "make", "gcc", "g++", "cc", "clang",
+    "rm", "cp", "mv", "ln", "chmod", "chown", "chgrp", "dd", "truncate",
+    "kill", "pkill", "killall", "mount", "umount", "crontab", "at", "batch",
+    "docker", "podman", "nsenter", "unshare", "eval", "exec", "source", ".",
+];
+
+fn check_program_allowed(prog: &str) -> bool {
+    if prog.is_empty() || prog.len() > 128 || prog.starts_with('-') { return false; }
+    if !prog.chars().next().map(|c| c.is_ascii_alphanumeric()).unwrap_or(false) { return false; }
+    if !prog.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+')) { return false; }
+    let lower = prog.to_ascii_lowercase();
+    if DENIED_CHECK_PROGRAMS.iter().any(|d| lower == *d) { return false; }
+    // Reject versioned interpreters (python3, python3.11, ruby3.2, lua5.4, ...).
+    const DENIED_PREFIXES: &[&str] = &["python", "pypy", "perl", "ruby", "node", "php", "lua"];
+    if DENIED_PREFIXES.iter().any(|p| lower.starts_with(p)) { return false; }
+    true
+}
+
+/// A check command is verification-only: a bare program name followed by 1-7
+/// simple `-flag` tokens. No paths, scripts, interpreters, or free-form args.
+fn valid_check_command(cmd: &[String]) -> bool {
+    if cmd.is_empty() || cmd.len() > 8 { return false; }
+    if !check_program_allowed(&cmd[0]) { return false; }
+    for tok in cmd.iter().skip(1) {
+        if tok.is_empty() || tok.len() > 128 || !tok.starts_with('-') { return false; }
+        if !tok.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '=' | '+' | ':' | ',')) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Debian package name: lowercase alnum, '+', '-', '.', at least 2 chars,
@@ -111,11 +147,32 @@ fn parse_array(v: &str) -> Result<Vec<String>, String> {
     }).collect()
 }
 
+fn strip_comment(line: &str) -> &str {
+    let mut quote: Option<char> = None;
+    let mut escape = false;
+    for (i, c) in line.char_indices() {
+        if let Some(q) = quote {
+            if q == '"' {
+                if escape { escape = false; }
+                else if c == '\\' { escape = true; }
+                else if c == '"' { quote = None; }
+            } else if c == '\'' {
+                quote = None;
+            }
+        } else if c == '"' || c == '\'' {
+            quote = Some(c);
+        } else if c == '#' {
+            return &line[..i];
+        }
+    }
+    line
+}
+
 pub fn parse_pack(text: &str) -> Result<Pack, String> {
     let mut pack = Pack::default();
     let mut section = "";
     for (lineno, raw) in text.lines().enumerate() {
-        let line = raw.split('#').next().unwrap_or("").trim();
+        let line = strip_comment(raw).trim();
         if line.is_empty() { continue; }
         if line.starts_with('[') {
             section = match line {
@@ -189,11 +246,15 @@ pub fn inspect_zip(body: &[u8]) -> Result<ZipInfo, String> {
     }
     let mut info = ZipInfo::default();
     let mut bin_entries: Vec<String> = vec![];
+    let mut seen: HashSet<String> = HashSet::new();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| format!("zip: {e}"))?;
         let name = entry.name().to_string();
         if name.ends_with('/') { continue; }
         safe_entry_name(&name)?;
+        if !seen.insert(name.clone()) {
+            return Err(format!("zip: duplicate entry {name:?}"));
+        }
         // Reject symlinks and other non-regular unix file types.
         if let Some(mode) = entry.unix_mode() {
             let kind = mode & 0o170000;
@@ -209,17 +270,22 @@ pub fn inspect_zip(body: &[u8]) -> Result<ZipInfo, String> {
             return Err("zip: total uncompressed size too large".into());
         }
         match name.as_str() {
-            "bindock.toml" => {
+            "bindock.toml" | "pack.toml" => {
+                const MAX_META: u64 = 64 * 1024;
+                if entry.size() > MAX_META {
+                    return Err(format!("zip: {name} too large"));
+                }
                 let mut s = String::new();
-                entry.read_to_string(&mut s).map_err(|e| e.to_string())?;
-                if s.len() > 64 * 1024 { return Err("zip: bindock.toml too large".into()); }
-                info.manifest = Some(s);
-            }
-            "pack.toml" => {
-                let mut s = String::new();
-                entry.read_to_string(&mut s).map_err(|e| e.to_string())?;
-                if s.len() > 64 * 1024 { return Err("zip: pack.toml too large".into()); }
-                info.pack = Some(parse_pack(&s)?);
+                let mut limited = (&mut entry).take(MAX_META + 1);
+                limited.read_to_string(&mut s).map_err(|e| e.to_string())?;
+                if s.len() as u64 > MAX_META {
+                    return Err(format!("zip: {name} too large"));
+                }
+                if name == "bindock.toml" {
+                    info.manifest = Some(s);
+                } else {
+                    info.pack = Some(parse_pack(&s)?);
+                }
             }
             "app" => bin_entries.push(name),
             _ if name.starts_with("bin/") && name.matches('/').count() == 1 => {
@@ -245,6 +311,7 @@ pub fn extract_zip(body: &[u8], dest_dir: &Path) -> Result<ZipInfo, String> {
     let mut zip = zip::ZipArchive::new(Cursor::new(body))
         .map_err(|e| format!("zip: {e}"))?;
     std::fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
+    let mut extracted_total: u64 = 0;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| format!("zip: {e}"))?;
         let name = entry.name().to_string();
@@ -262,8 +329,19 @@ pub fn extract_zip(body: &[u8], dest_dir: &Path) -> Result<ZipInfo, String> {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let mut out = std::fs::File::create(&target).map_err(|e| e.to_string())?;
-        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        // Enforce real decompressed byte limits (do not trust zip headers).
+        let mut limited = (&mut entry).take(MAX_ZIP_FILE + 1);
+        let copied = std::io::copy(&mut limited, &mut out).map_err(|e| e.to_string())?;
         drop(out);
+        if copied > MAX_ZIP_FILE {
+            let _ = std::fs::remove_file(&target);
+            return Err(format!("zip: entry {name:?} expands beyond {MAX_ZIP_FILE} bytes"));
+        }
+        extracted_total = extracted_total.saturating_add(copied);
+        if extracted_total > MAX_ZIP_TOTAL {
+            let _ = std::fs::remove_file(&target);
+            return Err("zip: total uncompressed size too large".into());
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -288,9 +366,14 @@ mod tests {
         assert!(parse_pack("[apt]\npackages=[\"ffmpeg;rm\"]").is_err());
         assert!(parse_pack("[pip]\npackages=[\"requests\"]").is_err()); // unpinned
         assert!(parse_pack("[pip]\npackages=[\"https://evil/x.tgz\"]").is_err());
-        assert!(parse_pack("[check]\ncommands=[\"sh -c id\"]").is_ok()); // argv only, no shell
+        assert!(parse_pack("[check]\ncommands=[\"sh -c id\"]").is_err());
+        assert!(parse_pack("[check]\ncommands=[\"bash -c id\"]").is_err());
+        assert!(parse_pack("[check]\ncommands=[\"python3 -c __import__('os').system('id')\"]").is_err());
         assert!(parse_pack("[check]\ncommands=[\"/bin/sh -c id\"]").is_err());
+        assert!(parse_pack("[check]\ncommands=[\"ffmpeg -i /etc/passwd\"]").is_err());
+        assert!(parse_pack("[check]\ncommands=[\"colab --version\"]").is_ok());
         assert!(parse_pack("[npm]\npackages=[\"x\"]").is_err());
+        assert!(!parse_pack("[check]\ncommands=[\"ffmpeg -version\"]").unwrap().is_empty());
     }
 
     fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
@@ -332,5 +415,6 @@ mod tests {
         assert!(inspect_zip(&make_zip(&[("bin/a", b"x"), ("random.txt", b"x")])).is_err());
         assert!(inspect_zip(&make_zip(&[("files/x", b"x")])).is_err()); // no binary
         assert!(inspect_zip(&make_zip(&[("bin/a", b"x"), ("bin/b", b"x")])).is_err());
+        assert!(inspect_zip(&make_zip(&[("bin/a", b"x"), ("files/x", b"1"), ("files/x", b"2")])).is_err());
     }
 }

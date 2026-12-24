@@ -247,13 +247,22 @@ my-app.zip
 `pack.toml` declares `[apt]` system packages, `[pip]` pinned packages
 (`name==version`, installed into the app's private env venv at
 `apps/<name>/env`, which is prepended to `PATH` and exposed as
-`$BINDOCK_ENV_DIR` / `$VIRTUAL_ENV`), and `[check]` argv commands run after
-install. The env dir is read-only while the app runs (systemd
+`$BINDOCK_ENV_DIR` / `$VIRTUAL_ENV`), and `[check]` verification commands run
+after install. `[check]` is intentionally narrow: a bare program name followed
+by simple `--flags` (e.g. `ffmpeg -version`, `colab --help`); shells,
+interpreters, scripts, paths, and free-form arguments are rejected. Commands
+run as the app's unprivileged user, never as root; in the systemd backend the
+deps/check work happens outside the app's unit sandbox, so `[check]` must stay
+verification-only. The env dir is read-only while the app runs (systemd
 `ProtectSystem=strict`; only `DATA_DIR` is writable), is deleted with the
 app, and is rebuilt from `pack.toml` — no need to back it up. Apt packages
 are system-wide, tracked per app, and never auto-removed.
 
-Deploying a zip that installs dependencies requires an **admin** token and
-explicit confirmation: the first request returns `428` with the exact plan;
-re-send with `&confirm_deps=1` to proceed (the Panel UI asks in a dialog).
-Re-deploys with an unchanged pack skip installation.
+Deploying a zip with a non-empty `pack.toml` (apt, pip, or check) requires an
+**admin** token and explicit confirmation bound to the exact plan: the first
+request returns `428` with the plan and a `plan_hash` (binding app, version,
+pack contents, and uploaded body); re-send the same body/version with
+`&confirm_deps=<plan_hash>` to proceed (the Panel UI asks in a dialog and sends
+the hash automatically). Re-deploys with an unchanged pack skip installation
+after verifying apt packages and the venv are still intact; missing/damaged
+envs are rebuilt.
