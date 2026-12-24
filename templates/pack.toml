@@ -1,0 +1,17 @@
+# pack.toml — dependency declaration inside a deployable zip package.
+# Zip layout: bindock.toml, bin/<binary>, files/**, pack.toml
+# Deploying a zip whose pack installs anything requires admin scope and
+# explicit confirmation of the plan (Panel UI asks; API: &confirm_deps=1).
+
+[apt]
+# System-wide Debian packages (shared by all apps, never auto-removed).
+packages = ["ffmpeg"]
+
+[pip]
+# Installed into the app's private env venv (apps/<name>/env, on PATH).
+# Must be pinned exactly: name==version, from PyPI only.
+packages = ["google-colab-cli==0.8.1"]
+
+[check]
+# Argv commands (no shell) run after install; deploy stops if one fails.
+commands = ["ffmpeg -version", "colab --help"]

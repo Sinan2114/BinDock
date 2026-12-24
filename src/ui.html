@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BinDock</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#090b10;
+  --surface:rgba(19,22,30,.78);
+  --surface-2:rgba(27,31,42,.72);
+  --line:rgba(255,255,255,.075);
+  --line-strong:rgba(255,255,255,.13);
+  --text:#f3f1ea;
+  --muted:#8f96a6;
+  --accent:#d8b26a;
+  --accent-strong:#f0cf8e;
+  --accent-ink:#16130d;
+  --ok:#37c98b;
+  --warn:#e4b45c;
+  --danger:#f07178;
+  --radius:18px;
+  --radius-sm:11px;
+  --shadow:0 24px 70px rgba(0,0,0,.38);
+  --font:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{
+  margin:0;
+  font-family:var(--font);
+  color:var(--text);
+  background:
+    radial-gradient(1000px 640px at 12% -10%,rgba(216,178,106,.13),transparent 60%),
+    radial-gradient(900px 600px at 100% 0%,rgba(92,120,255,.12),transparent 55%),
+    var(--bg);
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+body::before{
+  content:"";
+  position:fixed;inset:0;pointer-events:none;opacity:.045;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  z-index:0;
+}
+a{color:var(--accent-strong)}
+button,input,select{font:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid rgba(216,178,106,.55);outline-offset:2px}
+
+/* Header */
+.topbar{
+  position:sticky;top:0;z-index:20;
+  backdrop-filter:blur(18px);
+  background:linear-gradient(180deg,rgba(9,11,16,.88),rgba(9,11,16,.58));
+  border-bottom:1px solid var(--line);
+}
+.topbar-inner{
+  max-width:1180px;margin:0 auto;padding:16px 24px;
+  display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+}
+.brand{display:flex;align-items:center;gap:12px;min-width:220px}
+.brand-mark{
+  width:38px;height:38px;border-radius:12px;display:grid;place-items:center;
+  background:linear-gradient(145deg,#f2d391,#b88a3d);
+  color:#17130b;font-weight:800;font-size:15px;letter-spacing:-.04em;
+  box-shadow:0 8px 24px rgba(216,178,106,.22), inset 0 1px 0 rgba(255,255,255,.45);
+}
+.brand h1{font-size:18px;line-height:1.1;margin:0;letter-spacing:-.02em;font-weight:650}
+.brand p{margin:3px 0 0;font-size:12px;color:var(--muted);letter-spacing:.01em}
+.topbar-spacer{flex:1}
+.token-box{display:flex;align-items:center;gap:6px;flex-wrap:wrap;opacity:.86}
+.token-box:hover,.token-box:focus-within{opacity:1}
+.token-box input{
+  width:min(220px,52vw);padding:6px 9px;height:30px;font-size:12px;
+  border-radius:8px;background:rgba(255,255,255,.025);border-color:var(--line);
+  color:var(--muted);
+}
+.token-box input::placeholder{color:#666d7c;font-size:12px}
+.token-box input:focus{color:var(--text);border-color:rgba(216,178,106,.45);box-shadow:0 0 0 2px rgba(216,178,106,.08);background:rgba(7,9,13,.75)}
+.token-box .btn-ghost{height:30px;padding:0 10px;font-size:11.5px;background:rgba(255,255,255,.025);color:var(--muted);border-color:var(--line)}
+.token-box .btn-ghost:hover{color:var(--text);background:rgba(255,255,255,.06)}
+
+/* Layout */
+main{
+  position:relative;z-index:1;
+  max-width:1180px;margin:0 auto;padding:28px 24px 56px;
+}
+.toolbar{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px;
+}
+.host-pill{
+  font-size:12.5px;color:var(--muted);
+  padding:7px 12px;border:1px solid var(--line);border-radius:999px;
+  background:rgba(255,255,255,.025);
+  min-height:31px;display:inline-flex;align-items:center;
+  font-variant-numeric:tabular-nums;
+}
+.metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media(max-width:980px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.metric-grid{grid-template-columns:1fr}}
+.metric{
+  padding:15px;border:1px solid var(--line);border-radius:14px;
+  background:rgba(255,255,255,.022);height:100%;
+  display:flex;flex-direction:column;
+}
+.metric-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.metric-label{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:650}
+.metric-value{font-size:21px;line-height:1.1;font-weight:650;letter-spacing:-.02em;color:#f7f5ef;font-variant-numeric:tabular-nums}
+.meter{height:6px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;margin:12px 0 9px}
+.meter > span{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#b88a3d,#f0cf8e);transition:width .55s cubic-bezier(.2,.8,.2,1)}
+.metric-sub{font-size:11.5px;color:var(--muted);line-height:1.45;font-variant-numeric:tabular-nums;min-height:17px;margin-top:auto}
+.metric.warn .metric-value{color:var(--warn)}
+.metric.warn .meter > span{background:linear-gradient(90deg,#b9822f,#e4b45c)}
+.metric.crit .metric-value{color:var(--danger)}
+.metric.crit .meter > span{background:linear-gradient(90deg,#c74f58,#f07178)}
+
+.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.9fr);gap:18px;align-items:stretch}
+.grid > .card{display:flex;flex-direction:column}
+.grid > .card > .card-body{flex:1}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+
+/* Cards */
+.card{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  box-shadow:var(--shadow);
+  backdrop-filter:blur(16px);
+  overflow:hidden;
+}
+.card-head{
+  display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;
+  padding:18px 20px 0;
+}
+.card-head h3{
+  margin:0;font-size:13px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;
+  color:#cfd3dc;
+}
+.card-head .sub{font-size:12.5px;color:var(--muted);margin-left:auto}
+.card-body{padding:18px 20px 20px}
+.dim-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.span-2{grid-column:span 2}
+.form-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:1050px){.dim-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){
+  .dim-grid,.form-grid-2{grid-template-columns:1fr}
+  .dim-grid .span-2,.span-2{grid-column:auto}
+}
+
+/* Form */
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+input,select{
+  width:100%;
+  background:rgba(7,9,13,.62);
+  color:var(--text);
+  border:1px solid var(--line-strong);
+  border-radius:var(--radius-sm);
+  padding:10px 12px;
+  outline:none;
+  transition:border-color .18s ease,box-shadow .18s ease,background .18s ease;
+}
+input::placeholder{color:#5f6675}
+input:focus,select:focus{
+  border-color:rgba(216,178,106,.65);
+  box-shadow:0 0 0 3px rgba(216,178,106,.12);
+  background:rgba(7,9,13,.85);
+}
+input[type=file]{padding:8px 10px;color:var(--muted)}
+input[type=file]::file-selector-button{
+  font:inherit;font-size:12px;font-weight:600;color:var(--text);
+  background:rgba(255,255,255,.07);border:1px solid var(--line-strong);
+  border-radius:8px;padding:7px 10px;margin-right:10px;cursor:pointer;
+}
+select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;padding-right:32px}
+
+/* Buttons */
+.btn,.btn-ghost,.btn-danger{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  border-radius:10px;padding:9px 14px;border:1px solid transparent;
+  font-size:13px;font-weight:600;line-height:1;white-space:nowrap;
+  transition:transform .12s ease,background .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease;
+}
+.btn{
+  background:linear-gradient(135deg,var(--accent-strong),var(--accent));
+  color:var(--accent-ink);
+  box-shadow:0 8px 24px rgba(216,178,106,.18), inset 0 1px 0 rgba(255,255,255,.42);
+}
+.btn:hover{transform:translateY(-1px);box-shadow:0 12px 30px rgba(216,178,106,.26)}
+.btn:active{transform:translateY(0)}
+.btn-ghost{
+  background:rgba(255,255,255,.045);color:#dde1ea;border-color:var(--line-strong);
+}
+.btn-ghost:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.22)}
+.btn-danger{
+  background:rgba(240,113,120,.08);color:#ff9da3;border-color:rgba(240,113,120,.24);
+}
+.btn-danger:hover{background:rgba(240,113,120,.16);border-color:rgba(240,113,120,.4)}
+.btn.xs,.btn-ghost.xs,.btn-danger.xs{padding:5px 8px;border-radius:8px;font-size:11px}
+a.btn-ghost{display:inline-flex;align-items:center;text-decoration:none}
+.port-open{margin-left:6px;padding:2px 7px !important;font-size:11px;line-height:1.4}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* Table */
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:760px}
+thead th{
+  text-align:left;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--muted);font-weight:650;padding:12px 12px;
+  border-bottom:1px solid var(--line);
+  background:rgba(255,255,255,.018);
+  white-space:nowrap;
+}
+tbody td{
+  padding:13px 12px;border-bottom:1px solid var(--line);
+  font-size:13.5px;vertical-align:middle;
+}
+tbody tr:last-child td{border-bottom:0}
+tbody tr{transition:background .15s ease}
+tbody tr:hover{background:rgba(255,255,255,.025)}
+.app-name{font-weight:650;letter-spacing:-.01em;color:#f7f5ef}
+.mono{font-family:var(--mono);font-size:12px;color:#cbd0dc}
+.badge{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:4px 9px;border-radius:999px;font-size:11.5px;font-weight:600;
+  border:1px solid var(--line-strong);background:rgba(255,255,255,.04);color:#cfd3dc;
+  white-space:nowrap;
+}
+.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.9}
+.badge.running{color:#7fe0b4;background:rgba(55,201,139,.09);border-color:rgba(55,201,139,.22)}
+.badge.stopped{color:#a8afbd;background:rgba(255,255,255,.035)}
+.badge.unknown{color:#e7c37e;background:rgba(228,180,92,.08);border-color:rgba(228,180,92,.22)}
+.badge.error{color:#ff9da3;background:rgba(240,113,120,.08);border-color:rgba(240,113,120,.22)}
+.muted{color:var(--muted);font-size:12px}
+.empty{padding:34px 16px;text-align:center;color:var(--muted)}
+.actions{display:flex;gap:5px;justify-content:flex-end;flex-wrap:nowrap}
+
+/* Output */
+pre{
+  margin:0;
+  background:rgba(5,7,10,.72);
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:14px;
+  color:#cfd5e2;
+  font-family:var(--mono);
+  font-size:12px;line-height:1.6;
+  overflow:auto;
+  max-height:340px;
+  white-space:pre-wrap;
+  word-break:break-word;
+}
+.section-gap{margin-top:18px}
+.form-note{margin:12px 0 0;font-size:12px;color:var(--muted);line-height:1.5}
+.auth-hint{font-size:11.5px;color:var(--muted);margin-left:4px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">BD</div>
+      <div>
+        <h1>BinDock</h1>
+        <p>Binary mini-app manager</p>
+      </div>
+    </div>
+    <div class="topbar-spacer"></div>
+    <div class="token-box">
+      <label for="token" class="sr-only">Admin or API token</label>
+      <input id="token" type="password" placeholder="Admin / API token" autocomplete="off">
+      <button class="btn-ghost" onclick="saveToken()">Save</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="toolbar">
+    <button class="btn-ghost" onclick="load()">Refresh</button>
+    <a class="btn-ghost" href="/help" target="_blank" rel="noopener" style="text-decoration:none">Packaging guide</a>
+    <span id="host" class="host-pill">Loading host…</span>
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <h3>Host resources</h3>
+      <span id="host-meta" class="sub">Loading…</span>
+    </div>
+    <div class="card-body">
+      <div class="metric-grid">
+        <div class="metric" id="m-cpu">
+          <div class="metric-top"><span class="metric-label">CPU</span><span class="metric-value" id="m-cpu-val">—</span></div>
+          <div class="meter"><span id="m-cpu-bar"></span></div>
+          <div class="metric-sub" id="m-cpu-sub">—</div>
+        </div>
+        <div class="metric" id="m-mem">
+          <div class="metric-top"><span class="metric-label">RAM</span><span class="metric-value" id="m-mem-val">—</span></div>
+          <div class="meter"><span id="m-mem-bar"></span></div>
+          <div class="metric-sub" id="m-mem-sub">—</div>
+        </div>
+        <div class="metric" id="m-swap">
+          <div class="metric-top"><span class="metric-label">Swap</span><span class="metric-value" id="m-swap-val">—</span></div>
+          <div class="meter"><span id="m-swap-bar"></span></div>
+          <div class="metric-sub" id="m-swap-sub">—</div>
+        </div>
+        <div class="metric" id="m-disk">
+          <div class="metric-top"><span class="metric-label">Disk</span><span class="metric-value" id="m-disk-val">—</span></div>
+          <div class="meter"><span id="m-disk-bar"></span></div>
+          <div class="metric-sub" id="m-disk-sub">—</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card section-gap">
+    <div class="card-head">
+      <h3>Applications</h3>
+      <span id="app-count" class="sub"></span>
+    </div>
+    <div class="card-body" style="padding:12px 0 4px">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>App</th>
+              <th>State</th>
+              <th>Port</th>
+              <th>Version</th>
+              <th>Limits</th>
+              <th>Disk</th>
+              <th>Public</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="apps"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <div class="grid section-gap">
+    <section class="card">
+      <div class="card-head">
+        <h3>Declare app</h3>
+        <span class="sub">Auto-assigned port</span>
+      </div>
+      <div class="card-body">
+        <div class="dim-grid">
+          <div class="field span-2">
+            <label for="new-name">App name</label>
+            <input id="new-name" placeholder="app-name">
+          </div>
+          <div class="field">
+            <label for="new-mem">Memory (MB)</label>
+            <input id="new-mem" type="number" value="256" min="1" title="MemoryMax MB">
+          </div>
+          <div class="field">
+            <label for="new-cpu">CPU (%)</label>
+            <input id="new-cpu" type="number" value="50" min="1" title="CPUQuota %">
+          </div>
+          <div class="field span-2">
+            <label for="new-public">Public mode</label>
+            <select id="new-public">
+              <option>private</option>
+              <option>domain</option>
+              <option>port</option>
+            </select>
+          </div>
+          <div class="field span-2" style="justify-content:flex-end">
+            <button class="btn" onclick="declareApp()">Declare</button>
+          </div>
+        </div>
+        <p class="form-note">Ports are auto-assigned in the range 10100–10999. Deploy by selecting an app and uploading a binary.</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h3>Deploy / Logs</h3>
+      </div>
+      <div class="card-body">
+        <div class="dim-grid form-grid-2">
+          <div class="field">
+            <label for="dep-app">App</label>
+            <input id="dep-app" placeholder="app-name">
+          </div>
+          <div class="field">
+            <label for="dep-version">Version</label>
+            <input id="dep-version" placeholder="v1.0.0">
+          </div>
+          <div class="field span-2">
+            <label for="dep-file">Binary or .zip package</label>
+            <input id="dep-file" type="file">
+          </div>
+        </div>
+        <div class="btn-row" style="margin-top:14px">
+          <button class="btn" onclick="deploy()">Deploy</button>
+          <button class="btn-ghost" onclick="rollback()">Rollback</button>
+          <button class="btn-ghost" onclick="logs()">View logs</button>
+          <button class="btn-ghost" onclick="unit()">View systemd unit</button>
+        </div>
+        <div style="margin-top:14px">
+          <pre id="out">…</pre>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card section-gap">
+    <div class="card-head">
+      <h3>Audit log</h3>
+      <span class="sub">Latest activity</span>
+    </div>
+    <div class="card-body">
+      <pre id="audit">…</pre>
+    </div>
+  </section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+$('token').value=localStorage.getItem('bindock-token')||'';
+function saveToken(){localStorage.setItem('bindock-token',$('token').value.trim());load();}
+async function api(path,opts={}){
+  opts.headers={...(opts.headers||{}),'Authorization':'Bearer '+$('token').value.trim()};
+  const r=await fetch(path,opts); const t=await r.text();
+  try{return JSON.parse(t)}catch{return {ok:r.ok,raw:t}}
+}
+function fmtBytes(bytes){
+  if(bytes===null||bytes===undefined||!Number.isFinite(Number(bytes)))return '—';
+  let v=Number(bytes); const units=['B','KB','MB','GB','TB']; let i=0;
+  while(v>=1024&&i<units.length-1){v/=1024;i++;}
+  return (v>=100?Math.round(v):v>=10?v.toFixed(1):v.toFixed(2))+' '+units[i];
+}
+function fmtUptime(secs){
+  if(secs===null||secs===undefined||!Number.isFinite(Number(secs)))return '—';
+  let s=Math.floor(Number(secs)); const d=Math.floor(s/86400); s%=86400;
+  const h=Math.floor(s/3600); s%=3600; const m=Math.floor(s/60);
+  if(d>0)return `${d}d ${h}h`;
+  if(h>0)return `${h}h ${m}m`;
+  return `${m}m`;
+}
+function setMetric(name,pct,value,sub){
+  const root=$('m-'+name), val=$('m-'+name+'-val'), bar=$('m-'+name+'-bar'), subEl=$('m-'+name+'-sub');
+  const p=(pct===null||pct===undefined||!Number.isFinite(Number(pct)))?0:Math.max(0,Math.min(100,Number(pct)));
+  val.textContent=value; subEl.textContent=sub; bar.style.width=p.toFixed(1)+'%';
+  root.classList.toggle('warn',p>=75&&p<90);
+  root.classList.toggle('crit',p>=90);
+}
+function renderHost(h){
+  const meta=[h.hostname,h.kernel?'kernel '+h.kernel:null,h.uptime_secs!=null?'up '+fmtUptime(h.uptime_secs):null].filter(Boolean).join(' · ');
+  $('host-meta').textContent=meta||'—';
+  const cpu=h.cpu_percent;
+  setMetric('cpu',cpu,cpu==null?'—':(cpu<10?cpu.toFixed(1):Math.round(cpu))+'%',`${h.cores??'—'} cores · load ${h.loadavg||'—'}`);
+  const memTotal=h.mem_total_kb||0;
+  const memUsed=h.mem_used_kb??Math.max(0,memTotal-(h.mem_available_kb||0));
+  const memAvail=h.mem_available_kb||0;
+  const memPct=memTotal>0?memUsed/memTotal*100:null;
+  setMetric('mem',memPct,memPct==null?'—':Math.round(memPct)+'%',`${fmtBytes(memUsed*1024)} of ${fmtBytes(memTotal*1024)} · ${fmtBytes(memAvail*1024)} free`);
+  const swapTotal=h.swap_total_kb||0;
+  const swapUsed=h.swap_used_kb??Math.max(0,swapTotal-(h.swap_free_kb||0));
+  const swapFree=h.swap_free_kb||0;
+  const swapPct=swapTotal>0?swapUsed/swapTotal*100:0;
+  setMetric('swap',swapPct,swapTotal>0?Math.round(swapPct)+'%':'Off',swapTotal>0?`${fmtBytes(swapUsed*1024)} of ${fmtBytes(swapTotal*1024)} · ${fmtBytes(swapFree*1024)} free`:'Not configured');
+  const diskTotal=h.disk_total_bytes||0, diskUsed=h.disk_used_bytes||0, diskAvail=h.disk_available_bytes||0;
+  const diskPct=diskTotal>0?diskUsed/diskTotal*100:null;
+  setMetric('disk',diskPct,diskPct==null?'—':Math.round(diskPct)+'%',diskTotal>0?`${fmtBytes(diskUsed)} of ${fmtBytes(diskTotal)} · ${fmtBytes(diskAvail)} free`:'Unavailable');
+}
+function diskTitle(a){
+  if(!a.disk_breakdown)return '';
+  return Object.entries(a.disk_breakdown).map(([k,v])=>k+': '+fmtBytes(v)).join(' · ');
+}
+function appUrl(a){
+  if(a.public_mode==='domain'&&a.domain)return 'https://'+a.domain+'/';
+  return 'http://'+location.hostname+':'+a.port+'/';
+}
+async function load(){
+  const d=await api('/api/apps');
+  if(!d.ok){$('apps').innerHTML=`<tr><td colspan="8" class="empty">${esc(d.error||'error')}</td></tr>`;$('app-count').textContent='';return}
+  $('app-count').textContent=`${d.apps.length} ${d.apps.length===1?'app':'apps'}`;
+  $('apps').innerHTML=d.apps.map(a=>`<tr>
+    <td><span class="app-name">${esc(a.name)}</span>${a.drift?' <span class="badge unknown">drift</span>':''}</td>
+    <td><span class="badge ${esc(a.state)}">${esc(a.state)}</span>${a.state!==a.desired_state?' <span class="muted">desired: '+esc(a.desired_state)+'</span>':''}</td>
+    <td class="mono">${esc(a.port)}<a class="btn-ghost xs port-open" href="${esc(appUrl(a))}" target="_blank" rel="noopener" title="Open ${esc(a.name)} in a new tab">Open ↗</a></td>
+    <td><span class="mono">${esc(a.current_version||'—')}</span>${a.prev_version?' <span class="muted">(prev '+esc(a.prev_version)+')</span>':''}</td>
+    <td>${esc(a.memory_mb)}MB / ${esc(a.cpu_percent)}%</td>
+    <td class="mono" title="${esc(diskTitle(a))}">${a.disk_bytes==null?'—':esc(fmtBytes(a.disk_bytes))}</td>
+    <td>${esc(a.public_mode)}${a.domain?' <span class="muted">· '+esc(a.domain)+'</span>':''}</td>
+    <td><div class="actions">
+      <button class="btn-ghost xs" onclick="act('${esc(a.name)}','start')">Start</button>
+      <button class="btn-ghost xs" onclick="act('${esc(a.name)}','restart')">Restart</button>
+      <button class="btn-ghost xs" onclick="act('${esc(a.name)}','stop')">Stop</button>
+      <button class="btn-danger xs" onclick="del('${esc(a.name)}')">Delete</button>
+    </div></td></tr>`).join('')
+    ||'<tr><td colspan="8" class="empty">No apps declared yet</td></tr>';
+  const m=await api('/api/metrics');
+  if(m.ok){
+    renderHost(m.host||{});
+    $('host').textContent=`Free RAM ${Math.round((m.host.mem_available_kb||0)/1024)}MB / ${Math.round((m.host.mem_total_kb||0)/1024)}MB · load ${m.host.loadavg||'—'}`;
+  }else{
+    $('host').textContent='Host metrics unavailable';
+    $('host-meta').textContent='Unavailable';
+  }
+  const au=await api('/api/audit?limit=20');
+  if(au.ok)$('audit').textContent=au.audit.map(x=>`${x.ts} ${x.actor} ${x.action} ${x.app||''} ${x.result} ${x.detail||''}`).join('\n');
+}
+async function act(name,action){show(await api(`/api/apps/${name}/${action}`,{method:'POST'}));load();}
+async function del(name){if(confirm('Delete app '+name+' and all of its data?')){show(await api('/api/apps/'+name,{method:'DELETE'}));load();}}
+async function declareApp(){
+  show(await api('/api/apps',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    name:$('new-name').value.trim(),memory_mb:+$('new-mem').value,
+    cpu_percent:+$('new-cpu').value,public_mode:$('new-public').value})}));
+  load();
+}
+async function deploy(){
+  const f=$('dep-file').files[0]; if(!f){alert('Select a binary or .zip package');return}
+  const app=$('dep-app').value.trim(), v=$('dep-version').value.trim();
+  const body=await f.arrayBuffer();
+  show({deploying:app+' '+v+' …'});
+  let r=await api(`/api/apps/${app}/deploy?version=${encodeURIComponent(v)}`,
+    {method:'POST',body});
+  if(r.needs_confirmation){
+    const plan=JSON.stringify(r.plan,null,2);
+    if(confirm('This package installs dependencies:\n'+plan+'\n\nInstall them and deploy?')){
+      show({installing_dependencies_and_deploying:app+' '+v+' …'});
+      r=await api(`/api/apps/${app}/deploy?version=${encodeURIComponent(v)}&confirm_deps=1`,
+        {method:'POST',body});
+    }
+  }
+  show(r);
+  load();
+}
+async function rollback(){show(await api(`/api/apps/${$('dep-app').value.trim()}/rollback`,{method:'POST'}));load();}
+async function logs(){const d=await api(`/api/apps/${$('dep-app').value.trim()}/logs?lines=100`);
+  $('out').textContent=d.logs||JSON.stringify(d,null,2);}
+async function unit(){const r=await fetch(`/api/apps/${$('dep-app').value.trim()}/unit`,
+  {headers:{'Authorization':'Bearer '+$('token').value.trim()}});
+  $('out').textContent=await r.text();}
+function show(v){$('out').textContent=typeof v==='string'?v:JSON.stringify(v,null,2);}
+load();
+</script>
+</body>
+</html>

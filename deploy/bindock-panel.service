@@ -1,0 +1,22 @@
+[Unit]
+Description=BinDock panel (web UI + API + MCP)
+After=network.target bindock-agent.service
+Wants=bindock-agent.service
+
+[Service]
+Type=simple
+User=bindock
+Group=bindock
+ExecStart=/usr/local/bin/bindock panel --home /var/lib/bindock --listen 127.0.0.1:10099
+Restart=on-failure
+RestartSec=2
+MemoryMax=128M
+CPUQuota=50%
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/var/lib/bindock
+
+[Install]
+WantedBy=multi-user.target

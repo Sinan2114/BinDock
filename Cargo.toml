@@ -1,0 +1,24 @@
+[package]
+name = "bindock"
+version = "0.1.0"
+edition = "2021"
+description = "Lightweight manager for binary mini-apps: panel + host agent, systemd as supervisor"
+license = "MIT"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process", "fs", "io-util", "time", "signal", "sync"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.44", features = ["bundled"] }
+sha2 = "0.11"
+chacha20poly1305 = "0.11"
+base64 = "0.22"
+libc = "0.2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+opt-level = 3

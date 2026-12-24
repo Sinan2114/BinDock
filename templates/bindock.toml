@@ -1,0 +1,40 @@
+# bindock.toml — full manifest example. Import into the Panel with:
+#   curl -X POST $PANEL/api/apps/import -H "Authorization: Bearer $TOKEN" \
+#        -H "Content-Type: text/plain" --data-binary @bindock.toml
+# Strict parser: unknown keys are rejected. Supported values: "string", integer,
+# string array ["a", "b"]. Comments start with #.
+
+# App name: slug a-z, 0-9, '-' (e.g. fb-ultra). Cannot change after declaring.
+name = "my-app"
+
+# Command-line arguments passed to the binary (default: none).
+# Most apps should read PORT from env instead of taking --port here.
+args = []
+
+# Health-check path: BinDock calls GET http://127.0.0.1:<port><health_path>
+# after every deploy/restart. Must return HTTP 200 when ready for traffic.
+health_path = "/health"
+
+# Resource limits, rendered into the systemd unit (MemoryMax / CPUQuota).
+memory_mb = 256
+cpu_percent = 50
+
+# How the app is exposed externally:
+#   "private" = localhost only (default, safest)
+#   "domain"  = through Caddy + domain below + HTTPS + token forward_auth
+#   "port"    = expose a dedicated public port (plain HTTP, app handles auth)
+public_mode = "private"
+# domain = "my-app.example.com"
+
+# Data paths to back up, RELATIVE to DATA_DIR.
+# (Declared for the future backup feature; automatic backup is not in MVP.)
+backup_paths = ["app.db", "uploads"]
+
+# Env keys under [env] listed here are secret: encrypted at rest, never returned by the API.
+secret_keys = ["API_KEY"]
+
+# Environment variables supplied to the app. Do NOT set PORT/HOST/DATA_DIR/APP_NAME here —
+# BinDock supplies them itself and rejects duplicates.
+[env]
+LOG_LEVEL = "info"
+API_KEY = "replace-with-the-secret"

@@ -1,0 +1,18 @@
+[Unit]
+Description=BinDock host agent (allowlisted ops, unix socket)
+After=network.target
+
+[Service]
+Type=simple
+# The agent runs as root because it writes unit files and controls systemd.
+# In return it only accepts typed commands over a unix socket, no shell strings.
+User=root
+ExecStart=/usr/local/bin/bindock agent --home /var/lib/bindock --backend systemd --unit-dir /etc/systemd/system
+Restart=on-failure
+RestartSec=2
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
