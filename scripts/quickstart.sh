@@ -24,7 +24,10 @@ AGENT_PID=""
 PANEL_PID=""
 TOKEN=""
 
+CLEANED=0
 cleanup() {
+  [ "$CLEANED" = "1" ] && return
+  CLEANED=1
   if [ -n "$TOKEN" ]; then
     curl -sf -X POST "$PANEL/api/apps/quickstart-demo/stop" \
       -H "Authorization: Bearer $TOKEN" >/dev/null 2>&1 || true

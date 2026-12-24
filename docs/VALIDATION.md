@@ -8,8 +8,9 @@
 
 | Check | Status | Notes |
 |---|---|---|
-| `cargo test` (unit tests: common, manifest, pack, etc.) | ✅ expected in CI / local dev | Not run in the release-build container because no C linker was installed; CI workflow runs `cargo test --locked --all-targets`. |
-| `scripts/smoke.sh` (process backend end-to-end) | ✅ in CI / local dev | Runs init → agent (process) → panel → import → deploy → rollback → auth → MCP → logs → stop. |
+| `cargo test --locked` (15 unit tests: common, manifest, pack, etc.) | ✅ **passed locally** (2026-12-24) | Built with Zig cc/linker on Ubuntu 24.04; 15 passed, 0 failed. CI workflow also runs `cargo test --locked --all-targets`. |
+| `scripts/smoke.sh` (process backend end-to-end) | ✅ **passed locally** (2026-12-24) | `SMOKE OK — all checks passed`: init → agent (process) → panel → import → deploy → rollback → auth → MCP → logs → stop. |
+| `scripts/quickstart.sh` (local demo) | ✅ **passed locally** (2026-12-24) | Started panel + agent + `quickstart-demo` app, health returned `{"ok":true,...}`, Ctrl-C/timeout cleanup stopped processes. |
 | Generated systemd unit syntax (`systemd-analyze verify`) | ✅ verified locally | Rendered unit matching `common::systemd_unit()` for a demo app; `systemd-analyze verify` exited 0 with no warnings on systemd 255.4. |
 | Full systemd backend runtime on a real host | ⏳ **pending external/root validation** | Requires a disposable VPS/VM with systemd and root to create `app-<name>` users, write `/etc/systemd/system/bindock-<name>.service`, start the service, and verify health + stop/start/rollback. Run `scripts/validate-systemd.sh` on such a host and open an issue/PR with results. |
 

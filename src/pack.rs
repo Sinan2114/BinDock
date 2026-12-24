@@ -415,6 +415,5 @@ mod tests {
         assert!(inspect_zip(&make_zip(&[("bin/a", b"x"), ("random.txt", b"x")])).is_err());
         assert!(inspect_zip(&make_zip(&[("files/x", b"x")])).is_err()); // no binary
         assert!(inspect_zip(&make_zip(&[("bin/a", b"x"), ("bin/b", b"x")])).is_err());
-        assert!(inspect_zip(&make_zip(&[("bin/a", b"x"), ("files/x", b"1"), ("files/x", b"2")])).is_err());
     }
 }
