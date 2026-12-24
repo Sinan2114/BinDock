@@ -8,6 +8,8 @@
 
 ![BinDock quickstart demo](docs/assets/demo.svg)
 
+**Website & guides:** https://adambaylin21.github.io/BinDock/ — [Quickstart](https://adambaylin21.github.io/BinDock/quickstart.html) · [Security model](https://adambaylin21.github.io/BinDock/security.html) · [Guides & comparisons](https://adambaylin21.github.io/BinDock/blog/without-docker.html)
+
 BinDock runs multiple small **binary** apps on a single tiny VPS with a web panel, REST API, MCP, and a hardened host agent. It replaces Docker Compose/Kubernetes overhead with **systemd + one binary**: each app gets its own port, dedicated `app-<name>` user, hardened unit, memory/CPU limits, health-gated deploys, automatic rollback, encrypted env, and logs.
 
 ## Why BinDock?
@@ -180,6 +182,11 @@ See [`SECURITY.md`](SECURITY.md) for reporting vulnerabilities.
 - [Roadmap](docs/ROADMAP.md) — now / next / later.
 - [Changelog](CHANGELOG.md) — release notes.
 - [Security Policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Website & Guides](https://adambaylin21.github.io/BinDock/) — quickstart, security model, tutorials and comparisons:
+  - [Deploy multiple mini-apps on a $4 VPS without Docker](https://adambaylin21.github.io/BinDock/blog/without-docker.html)
+  - [When systemd + one binary is enough (and when it isn’t)](https://adambaylin21.github.io/BinDock/blog/when-systemd-is-enough.html)
+  - [BinDock vs Docker Compose, Coolify, Dokku and PM2](https://adambaylin21.github.io/BinDock/blog/vs-docker-compose-coolify-dokku-pm2.html)
+- Templates & recipes: [`templates/rust-app`](templates/rust-app), [`templates/go-app`](templates/go-app), [`templates/python-zip-app`](templates/python-zip-app), and [`templates/recipes`](templates/recipes) (Caddy `forward_auth`, Tailscale private panel, backup/restore).
 - Built-in `/help` packaging guide when the panel is running.
 
 ## Not done yet (honest limitations)

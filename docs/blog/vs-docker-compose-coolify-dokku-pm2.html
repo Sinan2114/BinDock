@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BinDock vs Docker Compose, Coolify, Dokku and PM2 — BinDock</title>
+<meta name="description" content="An honest comparison of deploy tools for a 1 vCPU / 2 GB VPS: Docker Compose, Coolify, Dokku, PM2, plain systemd and BinDock.">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><span class="brand-mark">BD</span> BinDock</a>
+    <nav class="site">
+      <a href="../quickstart.html">Quickstart</a>
+      <a href="../security.html">Security</a>
+      <a href="./without-docker.html">Guides</a>
+      <a href="https://github.com/adambaylin21/BinDock" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<article class="page wrap">
+  <div class="eyebrow">Comparison</div>
+  <h1>BinDock vs Docker Compose, Coolify, Dokku and PM2</h1>
+  <div class="meta">By the BinDock maintainers · Updated 2026-12-24 · ~7 min read</div>
+
+  <p class="lead">There is no single “best” deploy tool for a tiny VPS. This comparison is intentionally respectful: every option below is good at something BinDock is not. Pick based on your workload, not on a slogan.</p>
+
+  <h2>At a glance</h2>
+  <table>
+    <tr>
+      <th>Tool</th>
+      <th>Best for</th>
+      <th>Isolation model</th>
+      <th>Overhead on 1 vCPU / 2 GB</th>
+      <th>Tradeoff to know</th>
+    </tr>
+    <tr>
+      <td><strong>Docker Compose</strong></td>
+      <td>Multi-service stacks, databases, prebuilt images, ecosystem</td>
+      <td>Linux containers/namespaces</td>
+      <td>Container runtime + image store + per-service layers; usually fine but non-trivial</td>
+      <td>YAML/network/volume complexity; you still need backups, reverse proxy, deploy/rollback workflow</td>
+    </tr>
+    <tr>
+      <td><strong>Coolify</strong></td>
+      <td>Self-hosted PaaS UI over Docker/Nixpacks across apps/databases</td>
+      <td>Containers (Docker) + its own services</td>
+      <td>Heavier control plane (panel + DB + Traefik etc.)</td>
+      <td>Great breadth, but itself is a multi-service stack; more to learn/secure/update</td>
+    </tr>
+    <tr>
+      <td><strong>Dokku</strong></td>
+      <td>Heroku-like git-push deploys on one host</td>
+      <td>Docker containers + buildpacks/Herokuish</td>
+      <td>Docker + Dokku plugins</td>
+      <td>Great for web apps from git, still Docker-based; not focused on raw single binaries/systemd sandboxing</td>
+    </tr>
+    <tr>
+      <td><strong>PM2</strong></td>
+      <td>Node.js/process supervision, quick cluster/restart workflows</td>
+      <td>Process-level (no OS sandbox by default)</td>
+      <td>Very low (Node runtime)</td>
+      <td>Not a security boundary; no built-in rollback/health gate/secrets/HTTP auth/zip deps</td>
+    </tr>
+    <tr>
+      <td><strong>Plain systemd</strong></td>
+      <td>Max control with zero extra software</td>
+      <td>Per-unit users + systemd sandbox directives</td>
+      <td>Lowest possible</td>
+      <td>You write units, manage ports, releases, rollback, secrets, tokens, logs, update UI yourself</td>
+    </tr>
+    <tr>
+      <td><strong>BinDock</strong></td>
+      <td>Several small single binaries/static apps on one tiny VPS with hardened systemd + rollback deploys</td>
+      <td>Per-app system user + systemd sandbox; root agent over Unix socket</td>
+      <td>One small Rust binary; no container runtime</td>
+      <td>No multi-node scheduling, no database/image ecosystem, static-binary contract, systemd host required; young project</td>
+    </tr>
+  </table>
+
+  <h2>Choose Docker Compose if…</h2>
+  <ul>
+    <li>You need Postgres/Redis/sidecars and mature image ecosystem.</li>
+    <li>You want one artefact pinned with all system libraries and already know Compose.</li>
+    <li>You are comfortable owning the deploy/rollback/backup/proxy layer alongside it.</li>
+  </ul>
+
+  <h2>Choose Coolify or Dokku if…</h2>
+  <ul>
+    <li>You want a UI/git-push workflow over Docker-based apps.</li>
+    <li>You need databases, multiple runtimes, buildpacks and a broader PaaS feature set.</li>
+    <li>The extra control-plane services fit your VPS resources and maintenance budget.</li>
+  </ul>
+
+  <h2>Choose PM2 if…</h2>
+  <ul>
+    <li>You are deploying Node.js apps and already know PM2 workflows.</li>
+    <li>You treat the VPS as single-tenant/trusted and accept process-level supervision without a security sandbox.</li>
+  </ul>
+
+  <h2>Choose BinDock if…</h2>
+  <ul>
+    <li>You run 3–15 small <strong>single-binary</strong> services/tools on one tiny VPS and want <strong>no Docker daemon</strong>.</li>
+    <li>You value per-app systemd sandboxing, automatic ports, health-gated rollback deploys, encrypted secrets, scoped tokens and audit logs.</li>
+    <li>You need bundled files/dependencies packaged as a zip (<code>pack.toml</code> apt/pip/check) with an admin-approved plan.</li>
+    <li>You are willing to run a relatively young project and report systemd validation results.</li>
+  </ul>
+
+  <h2>When not to pick BinDock</h2>
+  <p>Do not pick BinDock for multi-node orchestration, arbitrary container images, untrusted multi-tenant code hosting, or stacks that require many sidecar databases. Use Kubernetes, Nomad, Compose, Coolify or a managed platform there.</p>
+
+  <div class="callout">We update this comparison when competitors change or when BinDock gains/loses capabilities. Corrections are welcome via GitHub Discussions or a PR.</div>
+
+  <p>Next: <a href="./without-docker.html">try the step-by-step tutorial</a> or read <a href="./when-systemd-is-enough.html">when systemd + one binary is enough</a>.</p>
+</article>
+
+<footer class="site">
+  <div class="wrap">
+    <span>BinDock — MIT licensed.</span>
+    <span><a href="../index.html">Home</a> · <a href="https://github.com/adambaylin21/BinDock">GitHub</a></span>
+  </div>
+</footer>
+</body>
+</html>

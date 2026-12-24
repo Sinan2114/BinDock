@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BinDock — the no-Docker mini-PaaS for small VPS</title>
+<meta name="description" content="BinDock is a lightweight self-hosted manager for binary mini-apps on tiny VPS: one Rust binary, systemd sandbox per app, rollback deploys, secrets, scoped tokens and dependency packs — no Docker.">
+<link rel="canonical" href="https://adambaylin21.github.io/BinDock/">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="./index.html"><span class="brand-mark">BD</span> BinDock</a>
+    <nav class="site">
+      <a href="./quickstart.html">Quickstart</a>
+      <a href="./security.html">Security</a>
+      <a href="./blog/without-docker.html">Guides</a>
+      <a href="https://github.com/adambaylin21/BinDock" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/adambaylin21/BinDock/discussions" target="_blank" rel="noopener">Discussions</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero wrap">
+    <div class="eyebrow">No Docker · tiny VPS · systemd sandboxed</div>
+    <h1>Run multiple mini-apps on a small VPS.<br>One Rust binary. No container runtime.</h1>
+    <p class="lead">BinDock gives you a clean web panel, rollback deploys, encrypted secrets, scoped tokens, per-app systemd sandboxes and dependency packs for binary mini-apps — sized for a 1&nbsp;vCPU / 2&nbsp;GB box.</p>
+    <div class="btn-row">
+      <a class="btn" href="./quickstart.html">Quickstart in 60 seconds</a>
+      <a class="btn-ghost" href="https://github.com/adambaylin21/BinDock" target="_blank" rel="noopener">View on GitHub</a>
+      <a class="btn-ghost" href="https://github.com/adambaylin21/BinDock/releases/latest" target="_blank" rel="noopener">Download v0.1.0</a>
+    </div>
+    <div class="hero-card">
+      <img src="assets/demo.svg" alt="BinDock quickstart terminal and host resources dashboard">
+    </div>
+    <p class="small muted">Systemd unit generation is unit-tested and syntax-verified; full root systemd runtime validation on a real VPS is in progress — see <a href="security.html#validation">validation status</a>.</p>
+  </section>
+
+  <section class="block">
+    <div class="wrap">
+      <div class="eyebrow">Why BinDock</div>
+      <h2>Docker compose ergonomics, without Docker on a tiny VPS</h2>
+      <div class="grid-3">
+        <div class="card">
+          <span class="tag">Security by default</span>
+          <h3>systemd sandbox per app</h3>
+          <p>Each app gets a dedicated <code>app-&lt;name&gt;</code> user, <code>ProtectSystem=strict</code>, <code>PrivateTmp</code>, <code>NoNewPrivileges</code>, memory/CPU limits and write access only to <code>DATA_DIR</code>.</p>
+        </div>
+        <div class="card">
+          <span class="tag">Safe releases</span>
+          <h3>Health-gated deploy + rollback</h3>
+          <p>Upload a binary or zip package, verify sha256, switch the release symlink, restart, run the health gate and automatically roll back when anything fails.</p>
+        </div>
+        <div class="card">
+          <span class="tag">No container runtime</span>
+          <h3>One binary, two modes</h3>
+          <p>An unprivileged panel (web UI + API + MCP) talks over a Unix socket to a root agent that only accepts typed allowlisted operations. No shell strings, no Docker daemon.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap">
+      <div class="eyebrow">Quickstart</div>
+      <h2>Try it locally in 60 seconds</h2>
+<pre><code>git clone https://github.com/adambaylin21/BinDock.git
+cd BinDock
+cargo build --release
+./scripts/quickstart.sh</code></pre>
+      <p>The quickstart starts a temporary agent (process backend) + panel, declares a demo app, deploys the built-in <code>demo-app</code>, and prints the URL, admin token and health output. No root or systemd required.</p>
+      <div class="btn-row"><a class="btn" href="./quickstart.html">Read the full quickstart</a></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap">
+      <div class="eyebrow">Architecture</div>
+      <h2>Small enough to audit</h2>
+      <div class="grid-2">
+        <div>
+          <ul>
+            <li><strong>Panel</strong> — axum + SQLite WAL, embedded UI, REST API, read-only MCP. Runs as an unprivileged user and binds localhost.</li>
+            <li><strong>Host Agent</strong> — root, Unix socket <code>0660</code> + <code>SO_PEERCRED</code>, typed operations only, validates every request, writes hardened systemd units.</li>
+            <li><strong>Apps</strong> — bind <code>$HOST:$PORT</code> (10100–10999), return 200 from <code>GET /health</code>, log to stdout/stderr, store data in <code>$DATA_DIR</code>.</li>
+            <li><strong>Packages</strong> — zip with <code>bindock.toml</code>, <code>bin/&lt;binary&gt;</code>, <code>files/**</code>, optional <code>pack.toml</code> (apt, pinned pip into per-app venv, verification-only checks).</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Security model</h3>
+          <p class="small">Encrypted secrets (ChaCha20-Poly1305), hashed scoped tokens, app tokens for Caddy <code>forward_auth</code>, admin-approved dependency plans with <code>plan_hash</code>, zip-slip/symlink/size validation, and agent-side re-validation of every spec.</p>
+          <p class="small" style="margin-top:10px"><a href="./security.html">Read the security model →</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap">
+      <div class="eyebrow">Guides &amp; comparisons</div>
+      <h2>Cornerstone guides</h2>
+      <div class="grid-3">
+        <a class="card" href="./blog/without-docker.html">
+          <span class="tag">Tutorial</span>
+          <h3>Deploy multiple mini-apps on a $4 VPS without Docker</h3>
+          <p>From a fresh VPS to 3 running apps with systemd, health checks, rollback and Caddy.</p>
+        </a>
+        <a class="card" href="./blog/when-systemd-is-enough.html">
+          <span class="tag">Architecture</span>
+          <h3>When systemd + one binary is enough (and when it isn’t)</h3>
+          <p>An honest look at where a no-Docker mini-PaaS fits, and where containers still win.</p>
+        </a>
+        <a class="card" href="./blog/vs-docker-compose-coolify-dokku-pm2.html">
+          <span class="tag">Comparison</span>
+          <h3>BinDock vs Docker Compose, Coolify, Dokku and PM2</h3>
+          <p>Choosing a deploy tool for a small 1 vCPU / 2 GB VPS — tradeoffs, not hype.</p>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap">
+      <div class="eyebrow">Get updates</div>
+      <h2>Follow the build</h2>
+      <p>No spam, no tracking pixels. Watch the repo for releases, subscribe to the releases RSS feed, or join Discussions to share your setup or ask a question.</p>
+      <div class="btn-row">
+        <a class="btn" href="https://github.com/adambaylin21/BinDock/releases.atom" target="_blank" rel="noopener">Releases RSS</a>
+        <a class="btn-ghost" href="https://github.com/adambaylin21/BinDock/subscription" target="_blank" rel="noopener">Watch on GitHub</a>
+        <a class="btn-ghost" href="https://github.com/adambaylin21/BinDock/discussions" target="_blank" rel="noopener">Join Discussions</a>
+      </div>
+      <p class="small muted">Newsletter signup is intentionally not wired to a third-party tracker yet; open an issue if you want email updates and we will pick a privacy-friendly provider for the first BinDock Dispatch.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <span>BinDock — MIT licensed. Built for tiny VPS.</span>
+    <span><a href="https://github.com/adambaylin21/BinDock">GitHub</a> · <a href="./quickstart.html">Quickstart</a> · <a href="./security.html">Security</a></span>
+  </div>
+</footer>
+</body>
+</html>

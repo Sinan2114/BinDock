@@ -1,0 +1,10 @@
+name = "python-demo"
+args = []
+health_path = "/health"
+memory_mb = 128
+cpu_percent = 50
+public_mode = "private"
+backup_paths = ["state.json"]
+
+[env]
+LOG_LEVEL = "info"

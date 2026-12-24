@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploy multiple mini-apps on a $4 VPS without Docker — BinDock</title>
+<meta name="description" content="A practical walkthrough: install BinDock on a tiny systemd VPS, declare and deploy small binary apps, configure health checks/rollback, and expose them safely — without Docker.">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><span class="brand-mark">BD</span> BinDock</a>
+    <nav class="site">
+      <a href="../quickstart.html">Quickstart</a>
+      <a href="../security.html">Security</a>
+      <a href="./without-docker.html">Guides</a>
+      <a href="https://github.com/adambaylin21/BinDock" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<article class="page wrap">
+  <div class="eyebrow">Tutorial</div>
+  <h1>Deploy multiple mini-apps on a $4 VPS without Docker</h1>
+  <div class="meta">By the BinDock maintainers · Updated 2026-12-24 · ~8 min read</div>
+
+  <p class="lead">Docker Compose is a great default, but on a 1&nbsp;vCPU / 2&nbsp;GB VPS running 3–8 tiny internal tools, the container runtime and YAML overhead can feel heavier than the apps themselves. This guide shows how to run those apps with BinDock: systemd sandboxes, one binary, health-checked deploys and rollback.</p>
+
+  <h2>What you need</h2>
+  <ul>
+    <li>A fresh Ubuntu 22.04/24.04 or Debian 12 VPS with a public IPv4 (Hetzner CX22, DigitalOcean droplet, Oracle free tier, homelab VM — anything with ~1&nbsp;vCPU / 1–2&nbsp;GB RAM).</li>
+    <li>Root access (for initial setup) and a domain or SSH tunnel.</li>
+    <li>Three tiny apps. We will use BinDock's built-in demo plus any static/HTTP binaries you already have.</li>
+  </ul>
+
+  <h2>Step 1 — Install BinDock</h2>
+<pre><code>git clone https://github.com/adambaylin21/BinDock.git
+cd BinDock
+
+# Download a checksum-verified release binary (or: cargo build --release --locked)
+curl -fsSL https://raw.githubusercontent.com/adambaylin21/BinDock/main/scripts/install-release.sh | sh
+BIN="$HOME/.local/bin/bindock"
+
+sudo ./deploy/install.sh "$BIN"</code></pre>
+  <p>The installer creates a <code>bindock</code> system user, mode-711 home/apps and mode-700 staging directories under <code>/var/lib/bindock</code>, installs the agent + panel systemd services, and prints the admin token once (also stored at <code>/var/lib/bindock/admin-token.txt</code>, mode 0600).</p>
+  <p>Access the panel through an SSH tunnel:</p>
+<pre><code>ssh -L 10099:127.0.0.1:10099 root@YOUR_VPS
+# open http://127.0.0.1:10099 in your browser</code></pre>
+
+  <blockquote><strong>Validation note:</strong> the systemd backend is implemented and its unit syntax is verified, but full root validation on a real VPS is still being collected at the time of writing. If you hit an issue, run <code>sudo ./scripts/validate-systemd.sh ./target/release/bindock</code> and open an issue with the output.</blockquote>
+
+  <h2>Step 2 — Declare apps and deploy</h2>
+  <p>BinDock can read a small <code>bindock.toml</code> manifest and assign a port automatically in <code>10100–10999</code>:</p>
+<pre><code>PANEL=http://127.0.0.1:10099
+TOKEN=$(sudo cat /var/lib/bindock/admin-token.txt)
+
+curl -X POST "$PANEL/api/apps/import" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: text/plain" \
+  --data-binary @templates/rust-app/bindock.toml</code></pre>
+  <p>Build the template and deploy it:</p>
+<pre><code>(cd templates/rust-app &amp;&amp; ./build.sh)
+
+curl -X POST "$PANEL/api/apps/my-app/deploy?version=v1.0.0" \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-binary @templates/rust-app/target/release/my-app
+
+curl http://127.0.0.1:10100/health
+# {"ok":true,"app":"my-app","version":"v1.0.0"}</code></pre>
+  <p>Repeat with the <code>bindock</code> binary itself using <code>args = ["demo-app"]</code> for a second demo app, and any other single binary you have. Need extra files or packages? Upload a zip package with <code>files/**</code> and optional <code>pack.toml</code> (see the <a href="https://github.com/adambaylin21/BinDock/blob/main/docs/DEVELOPER-GUIDE.md">Developer Guide</a>).</p>
+
+  <h2>Step 3 — What each app gets</h2>
+  <ul>
+    <li>A dedicated <code>app-&lt;name&gt;</code> user and hardened systemd unit: <code>ProtectSystem=strict</code>, <code>PrivateTmp</code>, <code>NoNewPrivileges</code>, <code>MemoryMax</code>, <code>CPUQuota</code>, and write access only to <code>DATA_DIR</code>.</li>
+    <li>Health-gated deploys: if the new release does not answer <code>GET /health</code> with 200 within ~6 seconds, BinDock automatically rolls back to the previous release.</li>
+    <li>Encrypted env/secrets and a scoped API token you can give to CI instead of the admin token.</li>
+  </ul>
+
+  <h2>Step 4 — Expose apps safely</h2>
+  <p>Keep the panel on localhost (SSH tunnel or Tailscale) and expose only the apps you want. A minimal Caddy config:</p>
+<pre><code>panel.example.com {
+  reverse_proxy 127.0.0.1:10099
+}
+
+my-app.example.com {
+  forward_auth 127.0.0.1:10099 {
+    uri /auth/verify
+    header_up X-Bindock-App my-app
+    copy_headers X-Bindock-Identity
+  }
+  reverse_proxy 127.0.0.1:10100
+}</code></pre>
+  <p>Create an app token for <code>my-app</code> and send it as <code>Authorization: Bearer bd_app_...</code>. For a private app, skip the public domain and reach it through Tailscale/SSH tunnel or reverse proxy internally.</p>
+
+  <h2>Why not Docker here?</h2>
+  <p>Use Docker when you need image portability, multi-tenant isolation, or a large ecosystem of prebuilt images. Use BinDock when you have single static binaries, want tiny overhead, and want the host's systemd to be the supervisor with predictable file layout and simple rollback. You can read the honest comparison in <a href="./vs-docker-compose-coolify-dokku-pm2.html">BinDock vs Docker Compose, Coolify, Dokku and PM2</a>.</p>
+
+  <h2>Next steps</h2>
+  <ul>
+    <li><a href="../quickstart.html">Quickstart guide</a> · <a href="../security.html">Security model</a></li>
+    <li><a href="https://github.com/adambaylin21/BinDock/tree/main/templates">Templates &amp; recipes</a></li>
+    <li>Built a setup worth sharing? Open a Discussions post or contribute a recipe.</li>
+  </ul>
+</article>
+
+<footer class="site">
+  <div class="wrap">
+    <span>BinDock — MIT licensed.</span>
+    <span><a href="../index.html">Home</a> · <a href="https://github.com/adambaylin21/BinDock">GitHub</a></span>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quickstart — BinDock</title>
+<meta name="description" content="Install and deploy your first BinDock app in minutes — local demo and 5-minute production quickstart.">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="./index.html"><span class="brand-mark">BD</span> BinDock</a>
+    <nav class="site">
+      <a href="./quickstart.html">Quickstart</a>
+      <a href="./security.html">Security</a>
+      <a href="./blog/without-docker.html">Guides</a>
+      <a href="https://github.com/adambaylin21/BinDock" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<article class="page wrap">
+  <div class="eyebrow">Quickstart</div>
+  <h1>From zero to your first app</h1>
+  <p class="lead">Choose the local demo (no root, process backend) or the production path on a tiny systemd VPS.</p>
+
+  <h2>1. Local demo — 60 seconds</h2>
+  <p>Requirements: Linux, Rust stable, <code>curl</code>, optional <code>python3</code>.</p>
+<pre><code>git clone https://github.com/adambaylin21/BinDock.git
+cd BinDock
+cargo build --release
+./scripts/quickstart.sh</code></pre>
+  <p><code>quickstart.sh</code> creates a temporary home, starts the agent (process backend) and panel, declares <code>quickstart-demo</code>, deploys the built-in <code>demo-app</code>, and prints:</p>
+<pre><code>Panel:       http://127.0.0.1:10099
+Admin token: bd_admin_...
+Demo app:    http://127.0.0.1:10100/health
+Health:      {"ok":true,"app":"quickstart-demo","version":"v0.1.0-quickstart"}</code></pre>
+  <p>Press <code>Ctrl-C</code> to stop the demo and clean up all child processes.</p>
+
+  <h2>2. Manual local run</h2>
+<pre><code>./target/release/bindock init  --home ./bindock-data
+./target/release/bindock agent --home ./bindock-data --backend process &amp;
+./target/release/bindock panel --home ./bindock-data --listen 127.0.0.1:10099</code></pre>
+  <p>Open <code>http://127.0.0.1:10099</code> and paste the admin token from <code>./bindock-data/admin-token.txt</code> (or printed by <code>init</code>).</p>
+
+  <h2>3. Production on a systemd VPS — 5 minutes</h2>
+  <p>Use a fresh or disposable Ubuntu 22.04/24.04 or Debian 12 VPS. Run as root:</p>
+<pre><code># 1. Get the unit files/installer and a checksum-verified release binary
+git clone https://github.com/adambaylin21/BinDock.git
+cd BinDock
+curl -fsSL https://raw.githubusercontent.com/adambaylin21/BinDock/main/scripts/install-release.sh | sh
+BIN="$HOME/.local/bin/bindock"
+
+# 2. Install user, directories, systemd units and initialize secrets
+sudo ./deploy/install.sh "$BIN"
+
+# 3. Open the panel through an SSH tunnel
+ssh -L 10099:127.0.0.1:10099 root@YOUR_VPS
+# browse http://127.0.0.1:10099
+# admin token: sudo cat /var/lib/bindock/admin-token.txt</code></pre>
+
+  <h3>Declare and deploy an app</h3>
+<pre><code>PANEL=http://127.0.0.1:10099
+TOKEN=$(sudo cat /var/lib/bindock/admin-token.txt)
+
+curl -X POST "$PANEL/api/apps/import" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: text/plain" --data-binary @templates/rust-app/bindock.toml
+
+# build the included template first: (cd templates/rust-app &amp;&amp; ./build.sh)
+curl -X POST "$PANEL/api/apps/my-app/deploy?version=v1.0.0" \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-binary @templates/rust-app/target/release/my-app
+
+curl http://127.0.0.1:10100/health</code></pre>
+
+  <div class="callout">
+    <strong>systemd backend status:</strong> unit generation/escaping is tested and
+    syntax-verified with <code>systemd-analyze verify</code>; full root runtime
+    validation on a real VPS is in progress. Run
+    <code>sudo ./scripts/validate-systemd.sh ./target/release/bindock</code> on a
+    disposable host to help validate and report results.
+  </div>
+
+  <h2>4. Deploy a zip package with dependencies</h2>
+  <p>A zip package can contain <code>bindock.toml</code>, <code>bin/&lt;binary&gt;</code>, <code>files/**</code> and <code>pack.toml</code>:</p>
+<pre><code>my-app.zip
+├── bindock.toml
+├── bin/my-app
+├── files/worker.py
+└── pack.toml</code></pre>
+  <p>If <code>pack.toml</code> declares apt, pip or check commands, the first deploy returns <code>428</code> with a <code>plan_hash</code>; re-send the same body with <code>&amp;confirm_deps=&lt;plan_hash&gt;</code> using an admin token. See the <a href="https://github.com/adambaylin21/BinDock/blob/main/docs/DEVELOPER-GUIDE.md">Developer Guide</a> for full details.</p>
+
+  <h2>Next steps</h2>
+  <ul>
+    <li><a href="./security.html">Security model and validation status</a></li>
+    <li><a href="https://github.com/adambaylin21/BinDock/blob/main/docs/UPGRADING.md">Upgrading &amp; migration notes</a></li>
+    <li><a href="https://github.com/adambaylin21/BinDock/tree/main/templates">App templates &amp; recipes</a></li>
+    <li><a href="https://github.com/adambaylin21/BinDock/issues">Good first issues</a></li>
+  </ul>
+</article>
+
+<footer class="site">
+  <div class="wrap">
+    <span>BinDock — MIT licensed.</span>
+    <span><a href="./index.html">Home</a> · <a href="https://github.com/adambaylin21/BinDock">GitHub</a></span>
+  </div>
+</footer>
+</body>
+</html>

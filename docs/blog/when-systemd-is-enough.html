@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When systemd + one binary is enough (and when it isn’t) — BinDock</title>
+<meta name="description" content="An honest architecture tradeoff: where a no-Docker systemd-based mini-PaaS fits on a small VPS, and where containers or Kubernetes remain the better choice.">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><span class="brand-mark">BD</span> BinDock</a>
+    <nav class="site">
+      <a href="../quickstart.html">Quickstart</a>
+      <a href="../security.html">Security</a>
+      <a href="./without-docker.html">Guides</a>
+      <a href="https://github.com/adambaylin21/BinDock" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<article class="page wrap">
+  <div class="eyebrow">Architecture</div>
+  <h1>When systemd + one binary is enough (and when it isn’t)</h1>
+  <div class="meta">By the BinDock maintainers · Updated 2026-12-24 · ~6 min read</div>
+
+  <p class="lead">The honest answer to “should I drop Docker?” is: it depends on what you are actually isolating and how many machines you run. Here is the tradeoff we designed BinDock around.</p>
+
+  <h2>What containers actually buy you</h2>
+  <ul>
+    <li><strong>Image portability</strong> — one artefact runs across distros and clouds with pinned system libraries.</li>
+    <li><strong>Filesystem/namespace isolation</strong> — a strong default boundary for untrusted or complex dependency trees.</li>
+    <li><strong>Ecosystem</strong> — databases, sidecars, third-party images, orchestration, registries.</li>
+    <li><strong>Multi-node scheduling</strong> — Kubernetes/Nomad solve “which machine should run this?”</li>
+  </ul>
+
+  <h2>What systemd already gives you</h2>
+  <ul>
+    <li><strong>Supervision &amp; restart policy</strong> — battle-tested, already PID 1 on almost every Linux VPS.</li>
+    <li><strong>Per-service identity &amp; limits</strong> — <code>User=</code>, <code>MemoryMax=</code>, <code>CPUQuota=</code>, file descriptor limits.</li>
+    <li><strong>Real sandboxing primitives</strong> — <code>ProtectSystem=strict</code>, <code>ProtectHome=</code>, <code>PrivateTmp=</code>, <code>NoNewPrivileges=</code>, <code>ReadWritePaths=</code>, syscall/network restrictions via <code>IPAddressAllow</code>, etc.</li>
+    <li><strong>Logs</strong> — journald, no log-driver stack required.</li>
+    <li><strong>Zero extra daemon</strong> — no container runtime, image store, overlayfs, or network bridge.</li>
+  </ul>
+  <p>For a single static binary on one small VPS, systemd can cover supervision + isolation + limits with a fraction of the moving parts. A single map is easier to operate than a MySQL + app + reverse proxy + volume + network YAML stack for tiny services.</p>
+
+  <h2>What BinDock adds on top</h2>
+  <p>Raw systemd still leaves you hand-writing units, allocating ports, copying binaries, remembering rollback, managing secrets, and checking whether the app actually started. BinDock wraps that into a small control plane:</p>
+  <ul>
+    <li>Panel (unprivileged) + root agent over a Unix socket with typed allowlisted operations — no shell strings.</li>
+    <li>Automatic port allocation, immutable releases, health-gated deploy and rollback.</li>
+    <li>Hardened per-app units with dedicated <code>app-&lt;name&gt;</code> users and <code>DATA_DIR</code>-only writes.</li>
+    <li>Encrypted env secrets, scoped tokens, audit log, metrics, MCP.</li>
+    <li>Zip packages with declared apt/pip dependencies in a per-app venv — useful for binaries that need an external tool or Python worker.</li>
+  </ul>
+
+  <h2>Where containers still win</h2>
+  <ul>
+    <li><strong>Multiple hosts / autoscaling</strong> — BinDock is deliberately single-box; use Kubernetes/Nomad/ECS when you need scheduling across nodes.</li>
+    <li><strong>Complex multi-service stacks</strong> — if your app needs Postgres, Redis, workers, migrations and sidecars, Compose/Kubernetes gives you images, networks and volumes out of the box.</li>
+    <li><strong>Strict untrusted multi-tenancy</strong> — containers + seccomp/gVisor/VM isolation are a stronger boundary than a systemd service user if you host arbitrary code for strangers.</li>
+    <li><strong>Distro-agnostic artefacts</strong> — a static binary requirement is a real constraint. If you ship only dynamic binaries tied to a newer glibc than the VPS, build static/musl or use a container image.</li>
+  </ul>
+
+  <h2>Our design choices and limits</h2>
+  <p>We chose a narrow feature set on purpose: no Docker runtime, no multi-node scheduling, no automatic Caddy/HTTPS setup, no automatic backups yet. The <code>process</code> backend is for local dev/test only (no OS sandbox); the <code>systemd</code> backend is the production path and still needs broader real-VPS validation before you should treat it as battle-tested.</p>
+  <p>If your workload fits “a few small trusted apps on one tiny VPS”, a single binary + systemd is a calm, auditable setup. If it doesn’t, use the right tool — that honesty is part of the product.</p>
+
+  <h2>Further reading</h2>
+  <ul>
+    <li><a href="./without-docker.html">Deploy multiple mini-apps on a $4 VPS without Docker</a></li>
+    <li><a href="./vs-docker-compose-coolify-dokku-pm2.html">BinDock vs Docker Compose, Coolify, Dokku and PM2</a></li>
+    <li><a href="../security.html">Security model &amp; validation status</a></li>
+  </ul>
+</article>
+
+<footer class="site">
+  <div class="wrap">
+    <span>BinDock — MIT licensed.</span>
+    <span><a href="../index.html">Home</a> · <a href="https://github.com/adambaylin21/BinDock">GitHub</a></span>
+  </div>
+</footer>
+</body>
+</html>

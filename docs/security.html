@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security model — BinDock</title>
+<meta name="description" content="BinDock security model: unprivileged panel, root host agent over Unix socket, systemd sandbox per app, encrypted secrets, scoped tokens, zip/dependency safety and validation status.">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="./index.html"><span class="brand-mark">BD</span> BinDock</a>
+    <nav class="site">
+      <a href="./quickstart.html">Quickstart</a>
+      <a href="./security.html">Security</a>
+      <a href="./blog/without-docker.html">Guides</a>
+      <a href="https://github.com/adambaylin21/BinDock" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<article class="page wrap">
+  <div class="eyebrow">Security</div>
+  <h1>Small attack surface, explicit trust boundaries</h1>
+  <p class="lead">BinDock runs a privileged agent, so the design keeps the web-facing process unprivileged and validates every input twice.</p>
+
+  <h2>Trust boundaries</h2>
+  <table>
+    <tr><th>Component</th><th>Privilege</th><th>Protections</th></tr>
+    <tr><td>Panel</td><td>Unprivileged user (default <code>bindock</code>), localhost bind</td><td>Token auth (hashed at rest), scope checks, app restriction, audit log, CSRF-resistant bearer tokens, XSS escaping in UI</td></tr>
+    <tr><td>Agent</td><td>root</td><td>Unix socket <code>0660</code> owned by panel user/group, <code>SO_PEERCRED</code> check, typed allowlist ops, no shell strings, independent validation of specs/pack/files, app name/version slug checks</td></tr>
+    <tr><td>App</td><td>Dedicated <code>app-&lt;name&gt;</code> system user</td><td>Hardened systemd unit: <code>ProtectSystem=strict</code>, <code>ProtectHome=true</code>, <code>PrivateTmp=true</code>, <code>NoNewPrivileges=true</code>, <code>MemoryMax</code>, <code>CPUQuota</code>, <code>ReadWritePaths=DATA_DIR</code></td></tr>
+    <tr><td>Dependencies / checks</td><td>App user, never root in systemd backend</td><td>Admin scope + <code>plan_hash</code> confirmation, bounded output/timeouts, process-group cleanup, zip limits, verification-only <code>[check]</code> commands</td></tr>
+  </table>
+
+  <h2>Secrets &amp; tokens</h2>
+  <ul>
+    <li>Env secrets are encrypted with ChaCha20-Poly1305 using a 32-byte master key stored in <code>&lt;home&gt;/master.key</code> (mode <code>0600</code>). The API returns <code>***</code> for secret values.</li>
+    <li>Admin and API tokens are stored as SHA-256 hashes; plaintext tokens are shown once. Token scopes: <code>read &lt; deploy &lt; admin</code>; API tokens can be restricted to one app.</li>
+    <li>App tokens are for Caddy <code>forward_auth</code> at <code>GET|POST /auth/verify</code>; admin tokens are also accepted for any valid app.</li>
+    <li>Losing <code>master.key</code> means stored secrets cannot be decrypted. Back it up separately from <code>panel.db</code>.</li>
+  </ul>
+
+  <h2>Zip packages &amp; dependency plans</h2>
+  <ul>
+    <li>Only <code>bindock.toml</code>, <code>pack.toml</code>, exactly one <code>bin/&lt;binary&gt;</code> (or top-level <code>app</code>), and <code>files/**</code> are allowed.</li>
+    <li>Rejected: absolute paths, <code>..</code>, backslashes, NUL, symlinks/non-regular files, duplicates, oversized entries/archives (real decompressed bytes are counted during extraction).</li>
+    <li>Any non-empty <code>pack.toml</code> (apt, pip or check) requires an admin token and a <code>plan_hash</code> bound to app + version + pack contents + uploaded body.</li>
+    <li><code>[pip]</code> requires exact <code>name==version</code> pins and installs into the per-app env venv at <code>apps/&lt;name&gt;/env</code>.</li>
+    <li><code>[check]</code> is verification-only: a bare program name plus simple <code>--flags</code>; shells, interpreters, scripts, paths and free-form arguments are rejected. Commands run as the app user, never root.</li>
+    <li>Dependency runner drains output continuously, caps memory, enforces timeouts, adds <code>setsid()</code> and kills the whole process group, and verifies env intactness before skipping reinstalls.</li>
+  </ul>
+
+  <h2 id="validation">Validation status</h2>
+  <p>Being honest about what is verified matters more than marketing claims:</p>
+  <ul>
+    <li><strong>Passed locally:</strong> <code>cargo test</code> (15 unit tests), end-to-end process-backend <code>scripts/smoke.sh</code>, local quickstart demo, release installer checksum verification.</li>
+    <li><strong>Syntax verified:</strong> generated systemd unit shape checked with <code>systemd-analyze verify</code> on Ubuntu 24.04 / systemd 255 (exit 0).</li>
+    <li><strong>Pending community/root validation:</strong> full systemd backend runtime on a real VPS (user creation, unit activation, cgroup limits, rollback). Run <code>sudo ./scripts/validate-systemd.sh ./target/release/bindock</code> on a disposable host and report results.</li>
+    <li><strong>Not done yet:</strong> multi-node orchestration, passkey/TOTP, multiple users/roles, automatic Caddy/HTTPS or backup automation.</li>
+  </ul>
+
+  <p>Found a security issue? Please follow <a href="https://github.com/adambaylin21/BinDock/blob/main/SECURITY.md">SECURITY.md</a> and report privately — do not open a public issue.</p>
+</article>
+
+<footer class="site">
+  <div class="wrap">
+    <span>BinDock — MIT licensed.</span>
+    <span><a href="./index.html">Home</a> · <a href="./quickstart.html">Quickstart</a> · <a href="https://github.com/adambaylin21/BinDock">GitHub</a></span>
+  </div>
+</footer>
+</body>
+</html>
