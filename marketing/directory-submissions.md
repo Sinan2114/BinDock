@@ -24,3 +24,22 @@ Checked `awesome-selfhosted/awesome-selfhosted-data` `CONTRIBUTING.md` (2026-12-
 
 - **awesome-sysadmin** (`awesome-foss/awesome-sysadmin-data`) may fit deployment automation better than awesome-selfhosted; check its current CONTRIBUTING/PR template and submit as a human if appropriate.
 - Re-check awesome-selfhosted after 2027-04-24 in case scope/category rules change; submit as the human maintainer only.
+
+## Awesome-list PRs opened (2026-12-24)
+
+| List | Category | PR | Status |
+|---|---|---|---|
+| `debarshibasak/awesome-paas` (629★, active) | Self-Hosted PaaS or PaaS emulated | https://github.com/debarshibasak/awesome-paas/pull/167 | Open |
+| `awesome-rust-cloud-native/awesome-rust-cloud-native` (265★, active) | Applications and Services | https://github.com/awesome-rust-cloud-native/awesome-rust-cloud-native/pull/105 | Open |
+| `seifrajhi/awesome-platform-engineering-tools` (682★) | Continuous Delivery → Deployment | https://github.com/seifrajhi/awesome-platform-engineering-tools/pull/196 | Open |
+
+### Checked & skipped (eligibility/policy)
+
+- `awesome-selfhosted/awesome-selfhosted-data` — AI agents may not submit; PaaS apps don't qualify; first release must be >4 months old (v0.1.0: 2026-12-24 → earliest 2027-04-24).
+- `awesome-foss/awesome-sysadmin-data` — requires first release >12 months old (earliest 2027-12-24); one PR per item.
+- `shospodarets/awesome-platform-engineering` — requires ≥50 stars or 5 public user feedbacks and ≥1 month in public use; brand-new products/Self-promo declined.
+- `wmariuss/awesome-devops` — requires ≥100 stars and 6 months of history for open-source tools.
+- `rootsongjc/awesome-cloud-native` — requires ≥50 stars, repo ≥90 days old, tagged release.
+- `rust-unofficial/awesome-rust` — requires >50 stars or >2000 crates.io downloads (or equivalent popularity evidence).
+- `Minh141120/awesome-homelab` — list is Kubernetes/GitOps-centric; BinDock is not a GitOps/K8s tool, so no fit.
+- `seifrajhi/awesome-platform-engineering-tools` — submitted; note repo has 86 pre-existing `awesome-lint` errors unrelated to the added line.
