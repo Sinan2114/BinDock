@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520" viewBox="0 0 1000 520" role="img" aria-label="BinDock quickstart terminal demo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1118"/>
+      <stop offset="0.55" stop-color="#111622"/>
+      <stop offset="1" stop-color="#17130c"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f2d391"/>
+      <stop offset="1" stop-color="#b88a3d"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#000" flood-opacity="0.45"/>
+    </filter>
+    <style>
+      .ui { font-family: "Inter", "Segoe UI", system-ui, sans-serif; }
+      .mono { font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace; }
+      .muted { fill: #8f96a6; }
+      .dim { fill: #6d7482; }
+      .text { fill: #eef0f5; }
+      .gold { fill: #e8c47b; }
+      .green { fill: #6fe0ac; }
+      .blue { fill: #8fb4ff; }
+    </style>
+  </defs>
+
+  <rect width="1000" height="520" rx="22" fill="url(#bg)"/>
+  <circle cx="86" cy="46" r="190" fill="#d8b26a" opacity="0.09"/>
+  <circle cx="920" cy="40" r="250" fill="#5c78ff" opacity="0.10"/>
+
+  <!-- terminal window -->
+  <g filter="url(#shadow)">
+    <rect x="36" y="30" width="928" height="460" rx="16" fill="#0a0d13" stroke="#ffffff" stroke-opacity="0.10"/>
+  </g>
+  <rect x="36" y="30" width="928" height="38" rx="16" fill="#121722"/>
+  <rect x="36" y="52" width="928" height="16" fill="#121722"/>
+  <circle cx="60" cy="49" r="6" fill="#ff6b6b" opacity="0.85"/>
+  <circle cx="80" cy="49" r="6" fill="#e4b45c" opacity="0.9"/>
+  <circle cx="100" cy="49" r="6" fill="#45c58b" opacity="0.9"/>
+  <text x="500" y="53" text-anchor="middle" class="mono" font-size="12" fill="#7b8496">quickstart · process backend</text>
+
+  <!-- terminal lines -->
+  <g class="mono" font-size="14">
+    <text x="62" y="104" fill="#7b8496">$</text>
+    <text x="82" y="104" class="text">cargo build --release &amp;&amp; ./scripts/quickstart.sh</text>
+
+    <text x="62" y="138" fill="#7b8496">$</text>
+    <text x="82" y="138" class="green">BinDock quickstart is running (process backend).</text>
+
+    <text x="82" y="172" class="muted">Panel:       </text>
+    <text x="190" y="172" class="blue">http://127.0.0.1:10099</text>
+    <text x="82" y="198" class="muted">Admin token: </text>
+    <text x="190" y="198" class="gold">bd_admin_••••••••••••••••••••••••</text>
+    <text x="82" y="224" class="muted">Demo app:    </text>
+    <text x="190" y="224" class="blue">http://127.0.0.1:10100/health</text>
+    <text x="82" y="250" class="muted">Health:      </text>
+    <text x="190" y="250" class="green">{"ok":true,"app":"quickstart-demo","version":"v0.1.0-quickstart"}</text>
+  </g>
+
+  <!-- mini dashboard panel -->
+  <rect x="62" y="284" width="876" height="178" rx="14" fill="#111621" stroke="#ffffff" stroke-opacity="0.08"/>
+  <text x="86" y="314" class="ui" font-size="12" letter-spacing="1.4" fill="#aab1c0">HOST RESOURCES</text>
+  <text x="912" y="314" text-anchor="end" class="mono" font-size="11" fill="#7b8496">vps-01 · up 4d 12h</text>
+
+  <!-- metrics -->
+  <g class="ui">
+    <rect x="86" y="332" width="192" height="106" rx="12" fill="#161c28" stroke="#ffffff" stroke-opacity="0.06"/>
+    <text x="102" y="356" font-size="10.5" letter-spacing="1" fill="#8f96a6">CPU</text>
+    <text x="262" y="358" text-anchor="end" font-size="20" font-weight="650" fill="#f3f1ea">23%</text>
+    <rect x="102" y="372" width="160" height="6" rx="3" fill="#ffffff" opacity="0.08"/>
+    <rect x="102" y="372" width="37" height="6" rx="3" fill="url(#gold)"/>
+    <text x="102" y="404" font-size="10.5" fill="#8f96a6">2 cores · load 0.14 0.09 0.05</text>
+
+    <rect x="292" y="332" width="192" height="106" rx="12" fill="#161c28" stroke="#ffffff" stroke-opacity="0.06"/>
+    <text x="308" y="356" font-size="10.5" letter-spacing="1" fill="#8f96a6">RAM</text>
+    <text x="468" y="358" text-anchor="end" font-size="20" font-weight="650" fill="#f3f1ea">58%</text>
+    <rect x="308" y="372" width="160" height="6" rx="3" fill="#ffffff" opacity="0.08"/>
+    <rect x="308" y="372" width="93" height="6" rx="3" fill="url(#gold)"/>
+    <text x="308" y="404" font-size="10.5" fill="#8f96a6">1.16 GB of 2.0 GB · 864 MB free</text>
+
+    <rect x="498" y="332" width="192" height="106" rx="12" fill="#161c28" stroke="#ffffff" stroke-opacity="0.06"/>
+    <text x="514" y="356" font-size="10.5" letter-spacing="1" fill="#8f96a6">SWAP</text>
+    <text x="674" y="358" text-anchor="end" font-size="20" font-weight="650" fill="#f3f1ea">25%</text>
+    <rect x="514" y="372" width="160" height="6" rx="3" fill="#ffffff" opacity="0.08"/>
+    <rect x="514" y="372" width="40" height="6" rx="3" fill="url(#gold)"/>
+    <text x="514" y="404" font-size="10.5" fill="#8f96a6">256 MB of 1.0 GB · 768 MB free</text>
+
+    <rect x="704" y="332" width="212" height="106" rx="12" fill="#161c28" stroke="#ffffff" stroke-opacity="0.06"/>
+    <text x="720" y="356" font-size="10.5" letter-spacing="1" fill="#8f96a6">DISK</text>
+    <text x="900" y="358" text-anchor="end" font-size="20" font-weight="650" fill="#f3f1ea">40%</text>
+    <rect x="720" y="372" width="180" height="6" rx="3" fill="#ffffff" opacity="0.08"/>
+    <rect x="720" y="372" width="72" height="6" rx="3" fill="url(#gold)"/>
+    <text x="720" y="404" font-size="10.5" fill="#8f96a6">15.9 GB of 40.0 GB · 23 GB free</text>
+  </g>
+</svg>
