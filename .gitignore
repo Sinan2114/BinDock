@@ -1,5 +1,7 @@
 /target/
+target/
 /bindock-data/
+/dist/
 *.db
 *.db-shm
 *.db-wal
