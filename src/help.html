@@ -122,7 +122,49 @@ curl -X POST "$PANEL/api/apps/my-app/deploy?version=v1.0.0&amp;confirm_deps=&lt;
   <li>The app calls dependency tools (<code>ffmpeg</code>, <code>colab</code>, …) by bare name — <code>PATH</code> already includes <code>env/bin</code> before system paths.</li>
 </ul>
 
-<h2>6. Pre-deploy checklist</h2>
+<h2>6. App authentication: Caddy, app tokens &amp; Open from Panel</h2>
+<p>BinDock app tokens (<code>kind=app</code>, scope <code>access</code>, tied to one <code>app_name</code>) are intended for the Caddy <code>forward_auth</code> gate at <code>/auth/verify</code>. Tokens created/rotated from <strong>Applications → Token</strong> are stored encrypted in BinDock, so the Panel's <strong>Open</strong> button can sign the browser in without you pasting or saving the token anywhere.</p>
+
+<h3>How the Open button works (apps with <code>public_mode = "domain"</code>)</h3>
+<ol>
+  <li>In <strong>Applications</strong>, click <strong>Token → Rotate token</strong> (or create an app token via API). This revokes old app tokens and stores the new one encrypted.</li>
+  <li>Click <strong>Open</strong>. BinDock creates a one-time ticket valid for 60 seconds and opens <code>https://&lt;domain&gt;/__bindock_login?ticket=...</code>.</li>
+  <li>Caddy must route <code>/__bindock_login*</code> to the Panel. The Panel consumes the ticket, sets an <code>HttpOnly</code>, <code>SameSite=Lax</code> cookie named <code>bindock_app_token</code> on the app's own domain (7 days, <code>Secure</code> on HTTPS), then redirects to <code>/</code>.</li>
+  <li>Caddy's <code>forward_auth</code> forwards the request headers (including <code>Cookie</code>) to <code>/auth/verify</code>. That endpoint accepts <code>Authorization: Bearer bd_app_...</code>, <code>X-Bindock-Token</code>, <b>or</b> the <code>bindock_app_token</code> cookie and returns <code>X-Bindock-App</code> / <code>X-Bindock-Identity</code> on success.</li>
+  <li>After Caddy proxies to your app, your app just serves normally. It can optionally read <code>X-Bindock-Identity</code> (copied by Caddy <code>copy_headers</code>) if it needs the token name.</li>
+</ol>
+
+<h3>Caddyfile required for domain apps</h3>
+<pre><code>my-app.example.com {
+    handle /__bindock_login* {
+        reverse_proxy 127.0.0.1:10099
+    }
+
+    handle {
+        forward_auth 127.0.0.1:10099 {
+            uri /auth/verify
+            header_up X-Bindock-App my-app
+            copy_headers X-Bindock-Identity
+        }
+        reverse_proxy 127.0.0.1:10100
+    }
+}</code></pre>
+<p>Existing Caddy setups need the extra <code>handle /__bindock_login*</code> block once. If it is missing, the Open ticket URL will hit your app instead of the Panel.</p>
+
+<h3>What your app needs to be compatible</h3>
+<ul>
+  <li><b>Domain mode:</b> keep the app bound to <code>127.0.0.1:$PORT</code> and never expose that port publicly. Let Caddy + BinDock handle authentication. Do not require an <code>Authorization</code> header from browser requests — the browser Open flow authenticates via the <code>bindock_app_token</code> cookie at Caddy's <code>/auth/verify</code>. Use <code>X-Bindock-Identity</code> if the app needs to know who the token belongs to.</li>
+  <li><b>Do not</b> overwrite or strip <code>Cookie</code>, <code>X-Bindock-App</code>, or <code>X-Bindock-Identity</code> headers in your own proxy/middleware. Do not use the cookie name <code>bindock_app_token</code> for your own app cookies.</li>
+  <li><b>API / service-to-service clients</b> (not browser) can send <code>Authorization: Bearer bd_app_...</code> or <code>X-Bindock-Token</code>; verify with <code>GET|POST /auth/verify</code> with <code>X-Bindock-App: my-app</code>. For app-to-app calls, put the target's app token in the caller's secret env (<code>secret_keys</code>) and restart after rotating it.</li>
+  <li><b>Token rotation:</b> rotating immediately revokes old app tokens and invalidates cookies issued from them (old cookies return 401). Reopen the app from the Panel, or update the token in the calling app's env secret and restart it.</li>
+  <li><b><code>public_mode = "private"</code>:</b> localhost only; Open uses the direct app URL (reachable via SSH tunnel/Tailscale). No app token is involved.</li>
+  <li><b><code>public_mode = "port"</code>:</b> the app is exposed directly and must handle its own auth. BinDock's Open button opens the direct URL and does <b>not</b> inject an app token (BinDock app tokens are for <code>forward_auth</code>).</li>
+</ul>
+
+<h3>Per-app Notes</h3>
+<p>The <strong>Note</strong> feature in Applications stores operator notes in BinDock's SQLite DB (<code>apps.note</code>). It is panel metadata only — it is not injected into your app's environment and apps do not need to read it. Notes are stored in plaintext in <code>panel.db</code>, so <b>never put secrets or tokens in a Note</b>; use env secrets (<code>secret_keys</code>) for credentials.</p>
+
+<h2>7. Pre-deploy checklist</h2>
 <ul>
   <li>The binary runs on Linux x86_64 and reads <code>PORT</code>/<code>DATA_DIR</code> from env.</li>
   <li><code>/health</code> returns 200 quickly when ready, without depending on external services at startup.</li>
@@ -130,6 +172,8 @@ curl -X POST "$PANEL/api/apps/my-app/deploy?version=v1.0.0&amp;confirm_deps=&lt;
   <li>Every external dependency is declared in <code>pack.toml</code>, pip packages are exactly pinned, and a <code>[check]</code> verification command exists.</li>
   <li>No real secrets are put in the zip — use Panel env/secrets instead.</li>
   <li>Bump the version for every deploy.</li>
+  <li>For <code>public_mode = "domain"</code>: Caddy routes <code>/__bindock_login*</code> to the Panel, uses <code>forward_auth</code>/<code>/auth/verify</code>, and the app does not override <code>bindock_app_token</code>/<code>X-Bindock-*</code> headers.</li>
+  <li>App token rotated/stored from Applications (or provided via env secret for service-to-service calls); never store tokens in Notes.</li>
 </ul>
 
 <div class="card">
