@@ -132,6 +132,7 @@ async fn run_panel(layout: Layout, listen: &str) -> Result<(), String> {
         master_key,
         app_locks: Mutex::new(std::collections::HashMap::new()),
         cpu_cache: Mutex::new(None),
+        open_tickets: Mutex::new(std::collections::HashMap::new()),
     });
     let listener = tokio::net::TcpListener::bind(listen).await
         .map_err(|e| format!("bind {listen}: {e}"))?;

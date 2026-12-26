@@ -1,18 +1,28 @@
 # Example: expose the Panel and one app on domains with automatic HTTPS.
 # The Panel only binds localhost; Caddy is the only internet-facing entrypoint.
 # App tokens are checked via forward_auth -> Panel /auth/verify.
+# /__bindock_login* lets "Open" in the Panel set a short-lived HttpOnly app
+# cookie on the app's own domain so you don't have to paste tokens manually.
 
 panel.example.com {
 	reverse_proxy 127.0.0.1:10099
 }
 
 my-app.example.com {
-	# Every request must carry a valid app token for my-app:
-	#   Authorization: Bearer bd_app_...
-	forward_auth 127.0.0.1:10099 {
-		uri /auth/verify
-		header_up X-Bindock-App my-app
-		copy_headers X-Bindock-Identity
+	# Login bounce from the Panel's Open button (issues the app-domain cookie).
+	handle /__bindock_login* {
+		reverse_proxy 127.0.0.1:10099
 	}
-	reverse_proxy 127.0.0.1:10100
+
+	handle {
+		# Every request must carry a valid app token (Authorization/Cookie):
+		#   Authorization: Bearer bd_app_...
+		# OR cookie set by /__bindock_login (used by Panel's Open button)
+		forward_auth 127.0.0.1:10099 {
+			uri /auth/verify
+			header_up X-Bindock-App my-app
+			copy_headers X-Bindock-Identity
+		}
+		reverse_proxy 127.0.0.1:10100
+	}
 }

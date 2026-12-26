@@ -84,14 +84,19 @@ curl http://127.0.0.1:10100/health
 }
 
 my-app.example.com {
-  forward_auth 127.0.0.1:10099 {
-    uri /auth/verify
-    header_up X-Bindock-App my-app
-    copy_headers X-Bindock-Identity
+  handle /__bindock_login* {
+    reverse_proxy 127.0.0.1:10099
   }
-  reverse_proxy 127.0.0.1:10100
+  handle {
+    forward_auth 127.0.0.1:10099 {
+      uri /auth/verify
+      header_up X-Bindock-App my-app
+      copy_headers X-Bindock-Identity
+    }
+    reverse_proxy 127.0.0.1:10100
+  }
 }</code></pre>
-  <p>Create an app token for <code>my-app</code> and send it as <code>Authorization: Bearer bd_app_...</code>. For a private app, skip the public domain and reach it through Tailscale/SSH tunnel or reverse proxy internally.</p>
+  <p>Create/rotate an app token from the Panel’s <strong>Token</strong> dialog (stored encrypted) and click <strong>Open</strong>: BinDock redirects through <code>/__bindock_login</code> on the app domain, sets an HttpOnly app cookie, and Caddy accepts it via <code>/auth/verify</code> — no manual token saving needed. API clients can still send <code>Authorization: Bearer bd_app_...</code>. For a private app, skip the public domain and reach it through Tailscale/SSH tunnel or reverse proxy internally.</p>
 
   <h2>Why not Docker here?</h2>
   <p>Use Docker when you need image portability, multi-tenant isolation, or a large ecosystem of prebuilt images. Use BinDock when you have single static binaries, want tiny overhead, and want the host's systemd to be the supervisor with predictable file layout and simple rollback. You can read the honest comparison in <a href="./vs-docker-compose-coolify-dokku-pm2.html">BinDock vs Docker Compose, Coolify, Dokku and PM2</a>.</p>

@@ -23,6 +23,7 @@ pub struct AppRow {
     pub prev_version: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+    pub note: String,
 }
 impl AppRow {
     pub fn spec(&self) -> AppSpec {
@@ -66,7 +67,8 @@ impl Db {
                backup_paths_json TEXT NOT NULL DEFAULT '[]',
                desired_state TEXT NOT NULL DEFAULT 'stopped',
                current_version TEXT, prev_version TEXT,
-               created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+               created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+               note TEXT NOT NULL DEFAULT '');
              CREATE TABLE IF NOT EXISTS env_vars(
                app_name TEXT NOT NULL REFERENCES apps(name) ON DELETE CASCADE,
                key TEXT NOT NULL, value_enc TEXT NOT NULL, is_secret INTEGER NOT NULL DEFAULT 0,
@@ -78,6 +80,7 @@ impl Db {
              CREATE TABLE IF NOT EXISTS tokens(
                id INTEGER PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE,
                kind TEXT NOT NULL, scope TEXT NOT NULL, app_name TEXT,
+               value_enc TEXT,
                created_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0,
                last_used_at INTEGER);
              CREATE TABLE IF NOT EXISTS app_deps(
@@ -93,6 +96,20 @@ impl Db {
             [], |r| r.get::<_, i64>(0)).map(|n| n > 0).unwrap_or(false);
         if !has_col {
             conn.execute("ALTER TABLE apps ADD COLUMN backup_paths_json TEXT NOT NULL DEFAULT '[]'", [])
+                .map_err(e)?;
+        }
+        let has_note: bool = conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('apps') WHERE name='note'",
+            [], |r| r.get::<_, i64>(0)).map(|n| n > 0).unwrap_or(false);
+        if !has_note {
+            conn.execute("ALTER TABLE apps ADD COLUMN note TEXT NOT NULL DEFAULT ''", [])
+                .map_err(e)?;
+        }
+        let has_value_enc: bool = conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('tokens') WHERE name='value_enc'",
+            [], |r| r.get::<_, i64>(0)).map(|n| n > 0).unwrap_or(false);
+        if !has_value_enc {
+            conn.execute("ALTER TABLE tokens ADD COLUMN value_enc TEXT", [])
                 .map_err(e)?;
         }
         Ok(Db(conn))
@@ -128,10 +145,11 @@ impl Db {
             desired_state: r.get(9)?,
             current_version: r.get(10)?, prev_version: r.get(11)?,
             created_at: r.get(12)?, updated_at: r.get(13)?,
+            note: r.get(14)?,
         })
     }
     const APP_COLS: &'static str = "name,port,args_json,health_path,memory_mb,cpu_percent,\
-        public_mode,domain,backup_paths_json,desired_state,current_version,prev_version,created_at,updated_at";
+        public_mode,domain,backup_paths_json,desired_state,current_version,prev_version,created_at,updated_at,note";
 
     pub fn list_apps(&self) -> R<Vec<AppRow>> {
         let mut stmt = self.0.prepare(&format!("SELECT {} FROM apps ORDER BY name", Self::APP_COLS)).map_err(e)?;
@@ -177,6 +195,10 @@ impl Db {
     pub fn set_versions(&self, name: &str, current: Option<&str>, prev: Option<&str>) -> R<()> {
         self.0.execute("UPDATE apps SET current_version=?2,prev_version=?3,updated_at=?4 WHERE name=?1",
             params![name, current, prev, now_secs()]).map_err(e)?; Ok(())
+    }
+    pub fn set_note(&self, name: &str, note: &str) -> R<()> {
+        self.0.execute("UPDATE apps SET note=?2,updated_at=?3 WHERE name=?1",
+            params![name, note, now_secs()]).map_err(e)?; Ok(())
     }
 
     pub fn set_env(&self, app: &str, key: &str, value_enc: &str, is_secret: bool) -> R<()> {
@@ -224,10 +246,27 @@ impl Db {
     }
 
     pub fn insert_token(&self, name: &str, hash: &str, kind: &str, scope: &str, app: Option<&str>) -> R<i64> {
+        self.insert_token_with_secret(name, hash, kind, scope, app, None)
+    }
+    pub fn insert_token_with_secret(&self, name: &str, hash: &str, kind: &str, scope: &str,
+                                     app: Option<&str>, value_enc: Option<&str>) -> R<i64> {
         self.0.execute(
-            "INSERT INTO tokens(name,hash,kind,scope,app_name,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
-            params![name, hash, kind, scope, app, now_secs()]).map_err(e)?;
+            "INSERT INTO tokens(name,hash,kind,scope,app_name,value_enc,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![name, hash, kind, scope, app, value_enc, now_secs()]).map_err(e)?;
         Ok(self.0.last_insert_rowid())
+    }
+    /// Latest non-revoked app token for which we stored an encrypted copy.
+    pub fn active_app_token(&self, app: &str) -> R<Option<(i64, String)>> {
+        self.0.query_row(
+            "SELECT id,value_enc FROM tokens WHERE app_name=?1 AND kind='app' AND revoked=0
+             AND value_enc IS NOT NULL ORDER BY id DESC LIMIT 1",
+            [app], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional().map_err(e)
+    }
+    pub fn revoke_app_tokens(&self, app: &str) -> R<usize> {
+        self.0.execute(
+            "UPDATE tokens SET revoked=1 WHERE app_name=?1 AND kind='app' AND revoked=0",
+            [app]).map_err(e)
     }
     pub fn token_by_hash(&self, hash: &str) -> R<Option<TokenRow>> {
         self.0.query_row(

@@ -26,6 +26,8 @@ pub struct PanelState {
     pub app_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Short-lived cached host CPU sample to avoid sleeping 1s on every refresh.
     pub cpu_cache: Mutex<Option<(Instant, f64)>>,
+    /// One-time login tickets for Open-app flow: ticket -> (app_name, expiry).
+    pub open_tickets: Mutex<HashMap<String, (String, Instant)>>,
 }
 type Shared = Arc<PanelState>;
 type ApiResult = Result<Response, Response>;
@@ -59,6 +61,22 @@ fn bearer(headers: &HeaderMap) -> Option<String> {
         if let Some(t) = v.strip_prefix("Bearer ") { return Some(t.trim().to_string()); }
     }
     headers.get("x-bindock-token").and_then(|v| v.to_str().ok()).map(|s| s.trim().to_string())
+}
+
+fn cookie_token(headers: &HeaderMap, name: &str) -> Option<String> {
+    let prefix = format!("{name}=");
+    for v in headers.get_all("cookie").iter() {
+        if let Ok(raw) = v.to_str() {
+            for part in raw.split(';') {
+                let part = part.trim();
+                if let Some(val) = part.strip_prefix(&prefix) {
+                    let val = val.trim();
+                    if !val.is_empty() { return Some(val.to_string()); }
+                }
+            }
+        }
+    }
+    None
 }
 
 fn authenticate(state: &Shared, headers: &HeaderMap) -> Option<Actor> {
@@ -148,6 +166,7 @@ fn app_json_disk(app: &AppRow, state_str: &str, pid: Option<i64>,
                  && state_str != "unknown",
         "current_version": app.current_version, "prev_version": app.prev_version,
         "url": format!("http://127.0.0.1:{}", app.port),
+        "note": app.note,
         "created_at": fmt_ts(app.created_at), "updated_at": fmt_ts(app.updated_at),
     })
 }
@@ -719,8 +738,12 @@ async fn create_token(State(state): State<Shared>, headers: HeaderMap, Json(inpu
     if let Some(app) = &input.app_name { get_app_or_404(&state, app)?; }
     let token = new_token(prefix);
     let hash = sha256_hex(token.as_bytes());
+    let value_enc = if input.kind == "app" {
+        Some(encrypt_secret(&state.master_key, &token))
+    } else { None };
     let db = state.db.lock().unwrap();
-    let id = db.insert_token(&input.name, &hash, &input.kind, &scope, input.app_name.as_deref())
+    let id = db.insert_token_with_secret(&input.name, &hash, &input.kind, &scope,
+                                         input.app_name.as_deref(), value_enc.as_deref())
         .map_err(|e| json_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     db.audit(&actor.name, "token.create", input.app_name.as_deref(), "ok",
              &format!("{} kind={} scope={}", input.name, input.kind, scope));
@@ -762,7 +785,7 @@ async fn auth_verify(State(state): State<Shared>, headers: HeaderMap,
     if !valid_name(&app_name) {
         return Err(json_err(StatusCode::BAD_REQUEST, "invalid app name"));
     }
-    let Some(token) = bearer(&headers) else {
+    let Some(token) = bearer(&headers).or_else(|| cookie_token(&headers, "bindock_app_token")) else {
         return Err(json_err(StatusCode::UNAUTHORIZED, "missing token"));
     };
     let hash = sha256_hex(token.as_bytes());
@@ -1091,6 +1114,141 @@ async fn import_manifest(State(state): State<Shared>, headers: HeaderMap, body: 
                                    "app": app_json(&app, &st, pid) })))
 }
 
+fn stored_app_token(state: &Shared, name: &str) -> Result<Option<String>, String> {
+    let db = state.db.lock().unwrap();
+    let Some((_id, enc)) = db.active_app_token(name)? else { return Ok(None); };
+    let token = decrypt_secret(&state.master_key, &enc)
+        .ok_or_else(|| "cannot decrypt stored app token (master key changed?)".to_string())?;
+    Ok(Some(token))
+}
+
+fn validate_note(note: &str) -> Result<(), String> {
+    if note.chars().count() > 4000 {
+        return Err("note is too long (max 4000 characters)".into());
+    }
+    if note.contains('\0') {
+        return Err("note contains an invalid NUL character".into());
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct NoteInput { #[serde(default)] note: String }
+
+async fn set_note(State(state): State<Shared>, headers: HeaderMap, Path(name): Path<String>,
+                  Json(input): Json<NoteInput>) -> ApiResult {
+    let actor = require(&state, &headers, "deploy", Some(&name))?;
+    if !valid_name(&name) { return Err(json_err(StatusCode::BAD_REQUEST, "invalid app name")); }
+    let _lock = lock_app(&state, &name).await;
+    get_app_or_404(&state, &name)?;
+    validate_note(&input.note).map_err(|e| json_err(StatusCode::BAD_REQUEST, e))?;
+    let db = state.db.lock().unwrap();
+    db.set_note(&name, &input.note).map_err(|e| json_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    db.audit(&actor.name, "app.note", Some(&name), "ok", "");
+    Ok(json_ok(serde_json::json!({ "ok": true, "note": input.note })))
+}
+
+async fn get_app_token(State(state): State<Shared>, headers: HeaderMap, Path(name): Path<String>) -> ApiResult {
+    require(&state, &headers, "admin", Some(&name))?;
+    get_app_or_404(&state, &name)?;
+    let token = stored_app_token(&state, &name)
+        .map_err(|e| json_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    match token {
+        Some(token) => Ok(json_ok(serde_json::json!({
+            "ok": true, "has_token": true, "token": token
+        }))),
+        None => Ok(json_ok(serde_json::json!({
+            "ok": true, "has_token": false,
+            "error": "No stored app token yet. Rotate the token to create and store one."
+        }))),
+    }
+}
+
+async fn rotate_app_token(State(state): State<Shared>, headers: HeaderMap, Path(name): Path<String>) -> ApiResult {
+    let actor = require(&state, &headers, "admin", Some(&name))?;
+    if !valid_name(&name) { return Err(json_err(StatusCode::BAD_REQUEST, "invalid app name")); }
+    let _lock = lock_app(&state, &name).await;
+    get_app_or_404(&state, &name)?;
+    let token = new_token("bd_app");
+    let hash = sha256_hex(token.as_bytes());
+    let enc = encrypt_secret(&state.master_key, &token);
+    let db = state.db.lock().unwrap();
+    let revoked = db.revoke_app_tokens(&name)
+        .map_err(|e| json_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let id = db.insert_token_with_secret("app-gateway", &hash, "app", "access",
+                                         Some(&name), Some(&enc))
+        .map_err(|e| json_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    db.audit(&actor.name, "app.token.rotate", Some(&name), "ok",
+             &format!("id={id} revoked={revoked}"));
+    Ok(json_ok(serde_json::json!({
+        "ok": true, "id": id, "token": token,
+        "note": "Old app tokens were revoked. New token is stored encrypted and used by Open."
+    })))
+}
+
+async fn create_open_url(State(state): State<Shared>, headers: HeaderMap, Path(name): Path<String>) -> ApiResult {
+    require(&state, &headers, "deploy", Some(&name))?;
+    if !valid_name(&name) { return Err(json_err(StatusCode::BAD_REQUEST, "invalid app name")); }
+    let app = get_app_or_404(&state, &name)?;
+    if app.public_mode == "domain" {
+        let Some(domain) = app.domain.clone() else {
+            return Err(json_err(StatusCode::BAD_REQUEST, "app has public_mode=domain but no domain configured"));
+        };
+        let has_token = stored_app_token(&state, &name)
+            .map_err(|e| json_err(StatusCode::INTERNAL_SERVER_ERROR, e))?.is_some();
+        if !has_token {
+            return Err(json_err(StatusCode::CONFLICT,
+                "No stored app token yet. Rotate the token first, then Open again."));
+        }
+        let ticket = hex(&random_bytes(24));
+        let expires = Instant::now() + Duration::from_secs(60);
+        {
+            let mut tickets = state.open_tickets.lock().unwrap();
+            let now = Instant::now();
+            tickets.retain(|_, (_, exp)| *exp > now);
+            tickets.insert(ticket.clone(), (name.clone(), expires));
+        }
+        return Ok(json_ok(serde_json::json!({
+            "ok": true, "mode": "domain_login",
+            "url": format!("https://{domain}/__bindock_login?ticket={ticket}")
+        })));
+    }
+    Ok(json_ok(serde_json::json!({ "ok": true, "mode": "direct" })))
+}
+
+/// Consumes a one-time ticket on the app's own domain (routed through Caddy to the
+/// panel), sets an HttpOnly cookie with the stored app token, then redirects to `/`.
+async fn app_login(State(state): State<Shared>, headers: HeaderMap,
+                   Query(q): Query<HashMap<String, String>>) -> Response {
+    let Some(ticket) = q.get("ticket").cloned() else {
+        return (StatusCode::BAD_REQUEST, Html("Missing ticket")).into_response();
+    };
+    let entry = { state.open_tickets.lock().unwrap().remove(&ticket) };
+    let Some((name, expires)) = entry else {
+        return (StatusCode::UNAUTHORIZED, Html("Invalid or already used login ticket")).into_response();
+    };
+    if Instant::now() > expires {
+        return (StatusCode::GONE, Html("Login ticket expired; reopen the app from BinDock")).into_response();
+    }
+    let token = match stored_app_token(&state, &name) {
+        Ok(Some(t)) => t,
+        Ok(None) => return (StatusCode::CONFLICT, Html("No stored app token; rotate it in BinDock")).into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Html(e)).into_response(),
+    };
+    let secure = headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok())
+        .map(|s| s.eq_ignore_ascii_case("https")).unwrap_or(false);
+    let cookie = format!("bindock_app_token={token}; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax{}",
+                         if secure { "; Secure" } else { "" });
+    let Ok(cookie_hdr) = HeaderValue::from_str(&cookie) else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Html("internal error")).into_response();
+    };
+    let mut resp = (StatusCode::FOUND, Html("")).into_response();
+    resp.headers_mut().insert("location", HeaderValue::from_static("/"));
+    resp.headers_mut().insert("set-cookie", cookie_hdr);
+    resp.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    resp
+}
+
 pub fn router(state: Shared) -> Router {
     Router::new()
         .route("/", get(index))
@@ -1108,6 +1266,11 @@ pub fn router(state: Shared) -> Router {
         .route("/api/apps/{name}/unit", get(unit_preview))
         .route("/api/apps/{name}/env", get(get_env).put(put_env))
         .route("/api/apps/{name}/env/{key}", delete(delete_env))
+        .route("/api/apps/{name}/note", axum::routing::put(set_note))
+        .route("/api/apps/{name}/token", get(get_app_token))
+        .route("/api/apps/{name}/token/rotate", post(rotate_app_token))
+        .route("/api/apps/{name}/open-url", post(create_open_url))
+        .route("/__bindock_login", get(app_login))
         .route("/api/apps/{name}/{action}", post(app_action))
         .route("/api/tokens", get(list_tokens).post(create_token))
         .route("/api/tokens/{id}", delete(revoke_token))

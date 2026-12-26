@@ -18,16 +18,23 @@ curl -X POST "$PANEL/api/apps/import" -H "Authorization: Bearer $ADMIN" \
 Set `public_mode = "domain"` and `domain = "my-app.example.com"` in the
 manifest (or via `PUT /api/apps/my-app`). Note the assigned port, e.g. `10100`.
 
-## 2. Create an app token
+## 2. Create / rotate and store an app token
+
+In the Panel, click **Token** on the app row, then **Rotate token**. The new
+token is stored encrypted in BinDock and shown once; the UI also has Reveal/Copy.
+Or via API:
 
 ```sh
-curl -X POST "$PANEL/api/tokens" -H "Authorization: Bearer $ADMIN" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"gateway","kind":"app","app_name":"my-app"}'
-# -> {"ok":true,"token":"bd_app_...","kind":"app","scope":"access",...}
+curl -X POST "$PANEL/api/apps/my-app/token/rotate" \
+  -H "Authorization: Bearer $ADMIN"
+# -> {"ok":true,"token":"bd_app_...","id":1,...}
 ```
 
-Save the token; it is shown only once.
+You do not need to save the token manually if you open the app from the Panel:
+**Open** creates a one-time 60s ticket and redirects through `/__bindock_login`
+on the app domain, which sets an HttpOnly `bindock_app_token` cookie for that
+domain. Caddy forwards that cookie to `/auth/verify`. You can still use a token
+explicitly with `Authorization: Bearer bd_app_...` for curl/API clients.
 
 ## 3. Configure Caddy
 
@@ -35,12 +42,18 @@ See `deploy/Caddyfile.example`:
 
 ```caddyfile
 my-app.example.com {
-    forward_auth 127.0.0.1:10099 {
-        uri /auth/verify
-        header_up X-Bindock-App my-app
-        copy_headers X-Bindock-Identity
+    handle /__bindock_login* {
+        reverse_proxy 127.0.0.1:10099
     }
-    reverse_proxy 127.0.0.1:10100
+
+    handle {
+        forward_auth 127.0.0.1:10099 {
+            uri /auth/verify
+            header_up X-Bindock-App my-app
+            copy_headers X-Bindock-Identity
+        }
+        reverse_proxy 127.0.0.1:10100
+    }
 }
 ```
 
@@ -63,3 +76,7 @@ Rules:
   giving clients an app token scoped to their app.
 - Tokens in `Authorization` headers are forwarded by Caddy to the upstream app;
   ensure the app does not log headers containing secrets.
+- Rotating a token revokes the previous app tokens; cookies issued from the old
+  token stop working immediately. Click **Open** again after rotating.
+- For the `/__bindock_login*` handle to work, the Caddyfile must route that path
+  to the Panel as shown above (existing setups need this one-time change).

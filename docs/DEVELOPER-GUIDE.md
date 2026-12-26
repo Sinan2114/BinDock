@@ -147,22 +147,43 @@ curl "$PANEL/api/apps/my-app/unit" -H "Authorization: Bearer $TOKEN"     # gener
 curl "$PANEL/api/metrics" -H "Authorization: Bearer $TOKEN"              # RSS/uptime per app
 ```
 
-### Step 5 — Issue an app access token (when public through a domain)
+### Step 5 — App token & opening apps (public through a domain)
 
 App tokens are used for Caddy `forward_auth`: requests to the app's domain must
-carry a valid token belonging to that exact app.
+carry a valid token belonging to that exact app. From the **Applications** table
+open **Token** to reveal/copy, or **Rotate token** to revoke all old app tokens
+and create a new one. Tokens created/rotated in Applications are stored encrypted
+in BinDock so the Panel's **Open** button can log the browser in automatically
+(no manual token saving). Notes per app can be edited from the **Note** cell.
 
 ```sh
-# create an app token (shown only once)
-curl -X POST "$PANEL/api/tokens" -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"gateway","kind":"app","app_name":"my-app"}'
-# -> {"ok":true,"id":1,"token":"bd_app_...","kind":"app","scope":"access",...}
+# rotate/create and store an app token (admin; old tokens revoked)
+curl -X POST "$PANEL/api/apps/my-app/token/rotate" \
+  -H "Authorization: Bearer $TOKEN"
+# -> {"ok":true,"id":1,"token":"bd_app_...","note":"..."}
 
-# verify the way Caddy will
+# read the stored token (admin)
+curl "$PANEL/api/apps/my-app/token" -H "Authorization: Bearer $TOKEN"
+
+# verify the way Caddy will (header or cookie)
 curl -i "$PANEL/auth/verify" \
   -H "X-Bindock-App: my-app" -H "Authorization: Bearer bd_app_..."
-# 200 + X-Bindock-Identity: gateway   |   wrong token/app -> 401
+# 200 + X-Bindock-Identity: app-gateway   |   wrong token/app -> 401
+```
+
+For domain apps, clicking **Open** in the Panel asks BinDock for a one-time 60s
+login URL (`POST /api/apps/<name>/open-url`) that points to
+`https://<domain>/__bindock_login?ticket=...`. Route `/__bindock_login*` to the
+Panel in Caddy (see `deploy/Caddyfile.example`). The Panel consumes the ticket,
+sets an HttpOnly `bindock_app_token` cookie on the app domain, and redirects to
+`/`; `/auth/verify` accepts that cookie. Rotating the token invalidates old
+cookies immediately.
+
+Per-app Notes are saved with:
+
+```sh
+curl -X PUT "$PANEL/api/apps/my-app/note" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"note":"Owner: ops; needs VPN"}'
 ```
 
 API tokens for CI/agents have scopes `read` < `deploy` < `admin` and can be

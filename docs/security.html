@@ -38,7 +38,7 @@
   <ul>
     <li>Env secrets are encrypted with ChaCha20-Poly1305 using a 32-byte master key stored in <code>&lt;home&gt;/master.key</code> (mode <code>0600</code>). The API returns <code>***</code> for secret values.</li>
     <li>Admin and API tokens are stored as SHA-256 hashes; plaintext tokens are shown once. Token scopes: <code>read &lt; deploy &lt; admin</code>; API tokens can be restricted to one app.</li>
-    <li>App tokens are for Caddy <code>forward_auth</code> at <code>GET|POST /auth/verify</code>; admin tokens are also accepted for any valid app.</li>
+    <li>App tokens are for Caddy <code>forward_auth</code> at <code>GET|POST /auth/verify</code>; admin tokens are also accepted for any valid app. App tokens created/rotated from Applications are stored encrypted so the Panel can set an HttpOnly app-domain cookie via the one-time <code>/__bindock_login</code> ticket flow when you click Open.</li>
     <li>Losing <code>master.key</code> means stored secrets cannot be decrypted. Back it up separately from <code>panel.db</code>.</li>
   </ul>
 

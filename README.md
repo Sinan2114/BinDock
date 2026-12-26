@@ -126,7 +126,7 @@ curl http://127.0.0.1:10100/health
   - `[check]` verification-only commands (bare program + simple `--flags`; no shells/interpreters/scripts).
   - Any non-empty pack requires **admin scope** and explicit confirmation bound to a `plan_hash` (app + version + pack + uploaded body). Zip-slip/symlink/duplicate/size checks and real decompression limits apply.
 - **Env/secrets:** ChaCha20-Poly1305 at rest with a `master.key` (0600); the API masks secrets.
-- **Tokens:** admin token (SHA-256 hash stored), API tokens with `read < deploy < admin` scopes (optionally restricted to one app), app tokens for Caddy `forward_auth` (`GET|POST /auth/verify`), hashed at rest, shown once, revocable.
+- **Notes & tokens in Applications:** per-app Notes editable from the UI (`PUT /api/apps/<name>/note`); Token dialog to create/rotate and store an app token encrypted at rest. The Panel's **Open** button logs domain apps in automatically through `/__bindock_login` (one-time 60s ticket → HttpOnly app-domain cookie → `/auth/verify`), so users don't have to paste or save tokens manually. Admin token (hash), API tokens with `read < deploy < admin` scopes (optionally restricted to one app), app tokens for Caddy `forward_auth` (`GET|POST /auth/verify`), hashed at rest, shown once, revocable.
 - **MCP (read-only):** `list_apps`, `app_status`, `app_logs` over JSON-RPC at `POST /mcp`.
 - **Packaging guide:** built-in `/help` page and [`docs/DEVELOPER-GUIDE.md`](docs/DEVELOPER-GUIDE.md); templates in [`templates/`](templates/) (`rust-app` runs for real, `go-app` sample, `pack.toml` example).
 
@@ -148,8 +148,13 @@ Every API (except `/healthz`, `/`, `/help`, `/auth/verify`) requires
 | GET | `/api/apps/<name>/logs?lines=100` | read | Recent logs |
 | GET | `/api/apps/<name>/unit` | read | Generated systemd unit |
 | GET/PUT | `/api/apps/<name>/env` | read/admin | Env (secrets masked) |
+| PUT | `/api/apps/<name>/note` | deploy | Save a private note for the app |
+| GET | `/api/apps/<name>/token` | admin | Get stored app token (if created after v0.1; encrypted at rest) |
+| POST | `/api/apps/<name>/token/rotate` | admin | Revoke old app tokens, create + store a new one |
+| POST | `/api/apps/<name>/open-url` | deploy | One-time login URL for Open button (domain apps) |
+| GET | `/__bindock_login?ticket=…` | one-time ticket | Set HttpOnly app-domain cookie and redirect `/` |
 | GET/POST/DELETE | `/api/tokens[/<id>]` | admin | Token management |
-| GET/POST | `/auth/verify` | app/admin token | Caddy `forward_auth` |
+| GET/POST | `/auth/verify` | app/admin token or cookie | Caddy `forward_auth` |
 | GET | `/api/audit`, `/api/metrics` | read | Audit log, host + app metrics |
 | POST | `/mcp` | read | Read-only MCP JSON-RPC |
 
